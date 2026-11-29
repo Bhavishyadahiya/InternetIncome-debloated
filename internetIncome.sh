@@ -44,15 +44,28 @@ redsocks_entrypoint_file="redsocks_entrypoint.sh"
 traffmonetizer_data_folder="traffmonetizerdata"
 titan_data_folder="titan-data"
 ur_proxies_file="ur_proxies.txt"
+idlepay_proxies_file="idlepay_proxies.txt"
 ur_data_proxies_file="$urnetwork_data_folder/data/.urnetwork/proxy"
 process_id_file="process.pid"
 required_files=($banner_file $properties_file $restart_file)
-files_to_be_removed=($earn_fm_config_file $dns_resolver_file $container_names_file $networks_file $ur_proxies_file $ur_data_proxies_file $process_id_file $redsocks_entrypoint_file)
+files_to_be_removed=($earn_fm_config_file $dns_resolver_file $container_names_file $networks_file $ur_proxies_file $idlepay_proxies_file $ur_data_proxies_file $process_id_file $redsocks_entrypoint_file)
 folders_to_be_removed=()
 back_up_folders=($idlepay_data_folder $titan_data_folder $bitping_data_folder $urnetwork_data_folder $traffmonetizer_data_folder)
 back_up_files=($antgain_file $proxyrack_file)
 container_pulled=false
 docker_in_docker_detected=false
+
+# Format seconds into human-readable duration (e.g. 1m 23s or 45s)
+format_duration() {
+  local total_seconds=$1
+  local minutes=$((total_seconds / 60))
+  local seconds=$((total_seconds % 60))
+  if [ "$minutes" -gt 0 ]; then
+    printf "%dm %ds" "$minutes" "$seconds"
+  else
+    printf "%ds" "$seconds"
+  fi
+}
 
 #Unique Id
 UNIQUE_ID=`cat /dev/urandom | LC_ALL=C tr -dc 'a-f0-9' | dd bs=1 count=32 2>/dev/null`
@@ -414,7 +427,6 @@ RSEOF
         exit 1
       fi
     fi
-    sleep 1
   fi
 
   # Starting BitPing container
@@ -830,7 +842,6 @@ RSEOF
       sudo chmod -R 777 $PWD/$urnetwork_data_folder/data/.urnetwork
       if [ ! -f "$PWD/$urnetwork_data_folder/data/.urnetwork/jwt" ]; then
         sudo docker run --rm $DNS_VOLUME $NETWORK_TUN --mount type=bind,source="$PWD/$urnetwork_data_folder/data/.urnetwork",target=/root/.urnetwork --entrypoint /usr/local/sbin/bringyour-provider bringyour/community-provider:latest auth $UR_AUTH_TOKEN
-        sleep 1
         if [ ! -f "$PWD/$urnetwork_data_folder/data/.urnetwork/jwt" ]; then
           echo -e "${RED}JWT file could not be generated for URnetwork. Exiting..${NOCOLOUR}"
           exit 1
@@ -874,7 +885,6 @@ RSEOF
         fi
         # Generate proxy file using urnetwork
         sudo docker run --rm $DNS_VOLUME --mount type=bind,source="$PWD/$urnetwork_data_folder/data/.urnetwork",target=/root/.urnetwork --mount type=bind,source="$PWD/$ur_proxies_file",target=/root/ur_proxy.txt bringyour/community-provider:latest proxy add --proxy_file=/root/ur_proxy.txt
-        sleep 1
         if [ ! -f "$PWD/$urnetwork_data_folder/data/.urnetwork/proxy" ]; then
           echo -e "${RED}Proxy file could not be generated for URnetwork. Exiting..${NOCOLOUR}"
           exit 1
@@ -946,8 +956,29 @@ RSEOF
           echo -e "${RED}IdlePay supports only static HTTP/HTTPS/SOCKS5 proxies. Disable IdlePay or use supported proxies. Exiting..${NOCOLOUR}"
           exit 1
         fi
+        : > "$idlepay_proxies_file"
+        while IFS= read -r ip_line || [[ -n "$ip_line" ]]; do
+          ip_line=$(echo "$ip_line" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+          [[ -z "$ip_line" || "$ip_line" == \#* ]] && continue
+          local ip_rest="${ip_line#*://}"
+          local ip_hostport ip_user ip_pass
+          if [[ "$ip_rest" == *@* ]]; then
+            local ip_creds="${ip_rest%@*}"
+            ip_hostport="${ip_rest##*@}"
+            ip_user="${ip_creds%%:*}"
+            ip_pass="${ip_creds#*:}"
+            echo "${ip_hostport}:${ip_user}:${ip_pass}" >> "$idlepay_proxies_file"
+          else
+            ip_hostport="$ip_rest"
+            echo "${ip_hostport}" >> "$idlepay_proxies_file"
+          fi
+        done < "$proxies_file"
+        if [ ! -s "$idlepay_proxies_file" ]; then
+          echo -e "${RED}Proxies file $idlepay_proxies_file could not be generated for IdlePay. Exiting..${NOCOLOUR}"
+          exit 1
+        fi
         idlepay_direct=off
-        idlepay_proxy_volume=(--mount "type=bind,source=$PWD/$proxies_file,target=/proxies.txt,readonly")
+        idlepay_proxy_volume=(--mount "type=bind,source=$PWD/$idlepay_proxies_file,target=/proxies.txt,readonly")
       fi
       sudo docker pull ghcr.io/idlepay/idlepay:latest
       mkdir -p "$PWD/$idlepay_data_folder/data"
@@ -1012,6 +1043,7 @@ fi
 
 if [[ "$1" == "--start" ]]; then
   echo -e "\n\nStarting.."
+  _start_time=$SECONDS
 
   # Check if the required files are present
   for required_file in "${required_files[@]}"; do
@@ -1045,8 +1077,9 @@ if [[ "$1" == "--start" ]]; then
   # CPU architecture to get docker images
   CPU_ARCH=`uname -m`
 
-  # Write current PID to file
+  # Write current PID to file and clean it up automatically if startup exits early
   echo "$$" > $process_id_file
+  trap 'rm -f "$process_id_file"' EXIT
 
   # Read the properties file and export variables to the current shell
   while IFS= read -r line; do
@@ -1056,7 +1089,9 @@ if [[ "$1" == "--start" ]]; then
         key="${line%%=*}"
         value="${line#*=}"
         # Trim leading and trailing whitespace from key and value
+        key="${key#"${key%%[![:space:]]*}"}"
         key="${key%"${key##*[![:space:]]}"}"
+        value="${value#"${value%%[![:space:]]*}"}"
         value="${value%"${value##*[![:space:]]}"}"
         # Ignore lines without a value after =
         if [[ -n $value ]]; then
@@ -1107,13 +1142,17 @@ if [[ "$1" == "--start" ]]; then
     start_containers
   fi
   # Remove Process file
-  rm $process_id_file
+  rm -f $process_id_file
+  trap - EXIT
+  _end_time=$SECONDS
+  echo -e "${GREEN}All containers started in $(format_duration $((_end_time - _start_time))).${NOCOLOUR}"
   exit 0
 fi
 
 # Delete containers and networks
 if [[ "$1" == "--delete" ]]; then
   echo -e "\n\nDeleting Containers and networks.."
+  _start_time=$SECONDS
   # Check if there is already a running process
   if [ -f "$process_id_file" ]; then
     PID=$(cat "$process_id_file")
@@ -1131,7 +1170,10 @@ if [[ "$1" == "--delete" ]]; then
         yes|y|Y)
           echo "Stopping process $PID..."
           kill "$PID" 2>/dev/null
-          sleep 2
+          for _w in 1 2 3; do
+            kill -0 "$PID" 2>/dev/null || break
+            sleep 1
+          done
           rm -f "$process_id_file"
           echo "Process stopped. Continuing..."
           ;;
@@ -1244,6 +1286,8 @@ if [[ "$1" == "--delete" ]]; then
       esac
     fi
   fi
+  _end_time=$SECONDS
+  echo -e "${GREEN}Delete completed in $(format_duration $((_end_time - _start_time))).${NOCOLOUR}"
   exit 0
 fi
 

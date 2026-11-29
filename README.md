@@ -31,7 +31,7 @@ Enable only the projects you want in [`properties.conf`](properties.conf).
 | BitPing | `BITPING_EMAIL`, `BITPING_PASSWORD` | Disable account MFA before using this client. |
 | EarnFM | `EARN_FM_API` | Standard client; optional Fleetshare mode below. |
 | IdlePay | `IDLEPAY_KEY` | Enrollment key; saved identity allows later starts without it. |
-| PacketShare | `PACKETSHARE_EMAIL`, `PACKETSHARE_PASSWORD` | Add these settings to the config; the template does not currently include them. |
+| PacketShare | `PACKETSHARE_EMAIL`, `PACKETSHARE_PASSWORD` | Uses your PacketShare account email and password. |
 | PacketStream | `PACKETSTREAM_CID` | Uses your account's CID. |
 | Pawns / IPRoyal | `IPROYALS_EMAIL`, `IPROYALS_PASSWORD` | Uses the Pawns CLI and `on-failure:5` restart policy. |
 | Peer2Profit | `PEER2PROFIT_EMAIL` | Legacy integration; official Docker support was withdrawn. |
@@ -141,9 +141,9 @@ The script records container names in `containernames.txt`. Complete any provide
 The official image is `ghcr.io/idlepay/idlepay:latest`, with native amd64, arm64, and arm/v7 support. Its device identity is stored in `idlepay-data/data`, mounted at `/etc/idlepay`. Never share or copy this directory between running devices.
 
 - **Direct mode:** `USE_PROXIES=false` enables direct sharing.
-- **Proxy mode:** `USE_PROXIES=true` mounts the complete proxy list and sets `IDLEPAY_DIRECT=off`, disabling sharing of the host's own connection.
+- **Proxy mode:** `USE_PROXIES=true` automatically converts `proxies.txt` entries into IdlePay's `host:port:user:pass` format (`idlepay_proxies.txt`), mounts that list into `/proxies.txt`, and sets `IDLEPAY_DIRECT=off` (disabling sharing of the host's own connection).
 - **Accepted proxies:** static HTTP, HTTPS, and SOCKS5. SOCKS4 and Shadowsocks are not supported by this integration.
-- **Proxy-list changes:** the mounted file replaces saved proxies on every container start. Edit the file and restart the container; do not mix this with `idlepay proxy add`.
+- **Proxy-list changes:** the mounted file replaces saved proxies on every container start. Edit `proxies.txt` and recreate the containers (`--delete` then `--start`) to apply changes; do not mix this with `idlepay proxy add`.
 - **After enrollment:** you can revoke the key and clear `IDLEPAY_KEY`; the saved identity enables subsequent starts.
 - **Updates:** IdlePay updates its client internally, independently of Watchtower image updates.
 
