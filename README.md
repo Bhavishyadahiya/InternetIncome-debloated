@@ -132,9 +132,9 @@ The script records container names in `containernames.txt`. Complete any provide
 
 ## Trees setup
 
-Trees uses the native client image built from the Trees client source. You can either authenticate automatically with exported browser cookies (recommended for multi-node / proxy deployments) or complete a one-time manual login:
+Trees uses the native client image built from the bundled `treesctl/` source. You can either authenticate automatically with exported browser cookies (recommended for multi-node / proxy deployments) or complete a one-time manual login:
 
-1. Build and export the image with `treesctl/export-native-image.sh`, then copy `treesctl-native.tar` to the directory containing `internetIncome.sh`.
+1. **Image setup (automatic):** On `--start`, if `treesctl-native:latest` is not already loaded in Docker, the launcher loads `treesctl-native.tar` if present or builds the image automatically from `treesctl/Dockerfile.native`.
 2. **Automatic cookie login (recommended for 1 or many nodes):**
    Paste your exported browser cookies for `trees.app` / `auth.trees.app` into `trees-cookies.txt` in the same directory (or set `TREES_COOKIES_FILE` in `properties.conf`; JSON export, Netscape `cookies.txt`, and `Cookie:` header formats are all supported). On `--start`, any node without an existing `state.json` will automatically mint a fresh OAuth code via `trees-cookies.txt`, run `login`, and `register` its own unique device.
    *(Manual fallback for a single node: `sudo docker run --rm -it -v "$PWD/trees-data:/data" treesctl-native:latest login` and paste the `trees://auth/callback?code=...` URL.)*

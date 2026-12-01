@@ -1,0 +1,16 @@
+FROM golang:1.24-bookworm AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+COPY *.go ./
+COPY nativecc ./nativecc
+COPY sdk/proxycore-root.pem sdk/proxycore-root.pem
+RUN CGO_ENABLED=0 go build -buildvcs=false -ldflags="-s -w" -o /treesctl .
+
+FROM debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+ENV TREES_HOME=/data
+COPY --from=build /treesctl /usr/local/bin/treesctl
+VOLUME /data
+ENTRYPOINT ["treesctl"]
+CMD ["run-native"]

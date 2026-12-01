@@ -1018,8 +1018,11 @@ RSEOF
         if [ -f "$trees_archive" ]; then
           echo -e "${YELLOW}Loading Trees image archive..${NOCOLOUR}"
           sudo docker load -i "$trees_archive"
+        elif [ -f "$PWD/treesctl/Dockerfile.native" ]; then
+          echo -e "${YELLOW}Building Trees native image from treesctl/..${NOCOLOUR}"
+          sudo docker build -f "$PWD/treesctl/Dockerfile.native" -t "$trees_image" "$PWD/treesctl"
         else
-          echo -e "${RED}Trees image $trees_image is not loaded and $trees_archive was not found. Export it with treesctl/export-native-image.sh, then copy the archive here. Exiting..${NOCOLOUR}"
+          echo -e "${RED}Trees image $trees_image is not loaded and neither $trees_archive nor treesctl/Dockerfile.native was found. Exiting..${NOCOLOUR}"
           exit 1
         fi
       fi
