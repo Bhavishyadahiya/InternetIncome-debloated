@@ -132,21 +132,15 @@ The script records container names in `containernames.txt`. Complete any provide
 
 ## Trees setup
 
-Trees uses the native client image built from the Trees client source. Complete its interactive login once; the launcher performs device registration automatically:
+Trees uses the native client image built from the Trees client source. You can either authenticate automatically with exported browser cookies (recommended for multi-node / proxy deployments) or complete a one-time manual login:
 
 1. Build and export the image with `treesctl/export-native-image.sh`, then copy `treesctl-native.tar` to the directory containing `internetIncome.sh`.
-2. Load the archive and complete the one-time interactive login:
+2. **Automatic cookie login (recommended for 1 or many nodes):**
+   Export your logged-in browser cookies for `trees.app` / `auth.trees.app` to `trees_cookies.json` in the same directory (or set `TREES_COOKIES_FILE` in `properties.conf`). On `--start`, any node without an existing `state.json` will automatically mint a fresh OAuth code via `trees_cookies.json`, run `login`, and `register` its own unique device.
+   *(Manual fallback for a single node: `sudo docker run --rm -it -v "$PWD/trees-data:/data" treesctl-native:latest login` and paste the `trees://auth/callback?code=...` URL.)*
+3. Set `DEVICE_NAME` to the base name for this installation and `TREES_ENABLED=true` in `properties.conf`, then run `sudo bash internetIncome.sh --start`.
 
-   ```sh
-   sudo docker load -i treesctl-native.tar
-   mkdir -p trees-data
-   sudo docker run --rm -it -v "$PWD/trees-data:/data" treesctl-native:latest login
-   ```
-
-   Finish sign-in in a browser, then paste the printed `trees://auth/callback?code=...` callback when prompted.
-3. Set `DEVICE_NAME` to the base name for this installation and `TREES_ENABLED=true` in `properties.conf`, then run `sudo bash internetIncome.sh --start`. The launcher registers the device automatically as `${DEVICE_NAME}1` after login. If the image is not loaded, it loads `treesctl-native.tar` automatically.
-
-The Trees container uses its own direct Docker connection and does not join the script's proxy tunnels. The service may reject VPN/datacenter IPs or multiple devices sharing one network. Keep `trees-data/` unique to this node; `--delete` removes the container but preserves its identity. Do not copy one node's state directory to other devices. Use a different `DEVICE_NAME` base and state directory for each InternetIncome installation.
+When `USE_PROXIES=true`, the launcher starts one Trees container per proxy (`trees$UNIQUE_ID$i`), attaches it to that proxy's tunnel (`$NETWORK_TUN`), and stores each node's independent identity in `trees-data/data$i/`. When `USE_PROXIES=false`, it runs one container on the direct network using `trees-data/`. `--delete` removes the containers while preserving `trees-data/`.
 
 ## IdlePay setup
 
