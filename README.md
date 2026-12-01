@@ -21,7 +21,7 @@ Compared with the original browser-heavy setup, this fork offers:
 
 ## Supported projects
 
-The script contains integrations for **17 projects**. “Supported” means a launch path exists; it does not guarantee that a provider still accepts Docker, your account, or your IP type.
+The script contains integrations for **18 projects**. “Supported” means a launch path exists; it does not guarantee that a provider still accepts Docker, your account, or your IP type.
 
 Enable only the projects you want in [`properties.conf`](properties.conf).
 
@@ -40,6 +40,7 @@ Enable only the projects you want in [`properties.conf`](properties.conf).
 | ProxyRack | `PROXYRACK_API` | Saves its device ID in `proxyrack.txt`. |
 | Repocket | `REPOCKET_API` | API key only; email is no longer required. |
 | Titan Network | `TITAN_HASH` | This launcher starts only one Titan device per directory. |
+| Trees | `TREES_ENABLED=true` | Uses the exported native client image and a persistent per-device `trees-data/` identity; direct connection only. |
 | Traffmonetizer | `TRAFFMONETIZER_TOKEN` | Selects an image for the host architecture. |
 | URnetwork | `UR_AUTH_TOKEN` | Keep a nonempty token setting; saved authentication is reused after enrollment. |
 | Wipter | `WIPTER_EMAIL`, `WIPTER_PASSWORD` | Uses a third-party Docker wrapper. |
@@ -99,6 +100,7 @@ Edit `properties.conf`:
 DEVICE_NAME='my-server'
 REPOCKET_API='your_repocket_api_key'
 IDLEPAY_KEY='ipk_your_enrollment_key'
+TREES_ENABLED=true
 USE_PROXIES=false
 ```
 
@@ -127,6 +129,25 @@ sudo bash internetIncome.sh --start
 ```
 
 The script records container names in `containernames.txt`. Complete any provider-specific enrollment or dashboard linking shown in the output.
+
+## Trees setup
+
+Trees uses the native client image built from the Trees client source. Complete its interactive login and device registration once before enabling the container:
+
+1. Build and export the image with `treesctl/export-native-image.sh`, then copy `treesctl-native.tar` to the directory containing `internetIncome.sh`.
+2. Load the archive and create a unique device identity (replace `my-trees-node` with the name for this device):
+
+   ```sh
+   sudo docker load -i treesctl-native.tar
+   mkdir -p trees-data
+   sudo docker run --rm -it -v "$PWD/trees-data:/data" treesctl-native:latest login
+   sudo docker run --rm -it -v "$PWD/trees-data:/data" treesctl-native:latest register my-trees-node
+   ```
+
+   Finish sign-in in a browser, then paste the printed `trees://auth/callback?code=...` callback when prompted.
+3. Set `TREES_ENABLED=true` in `properties.conf` and run `sudo bash internetIncome.sh --start`. If the image is not loaded, the launcher loads `treesctl-native.tar` automatically.
+
+The Trees container uses its own direct Docker connection and does not join the script's proxy tunnels. The service may reject VPN/datacenter IPs or multiple devices sharing one network. Keep `trees-data/` unique to this node; `--delete` removes the container but preserves its identity. Do not copy one node's state directory to other devices.
 
 ## IdlePay setup
 

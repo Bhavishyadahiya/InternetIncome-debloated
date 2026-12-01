@@ -996,6 +996,34 @@ RSEOF
     fi
   fi
 
+  # Starting Trees native client once, on the host's direct Docker network.
+  # Its state contains a unique device identity and is persisted in trees-data/.
+  if [[ "$TREES_ENABLED" == true && "$container_pulled" == false ]]; then
+    local trees_image="treesctl-native:latest"
+    local trees_archive="$PWD/treesctl-native.tar"
+    local trees_data_dir="$PWD/trees-data"
+    echo -e "${YELLOW}Starting Trees native client container..${NOCOLOUR}"
+    if ! sudo docker image inspect "$trees_image" >/dev/null 2>&1; then
+      if [ -f "$trees_archive" ]; then
+        echo -e "${YELLOW}Loading Trees image archive..${NOCOLOUR}"
+        sudo docker load -i "$trees_archive"
+      else
+        echo -e "${RED}Trees image $trees_image is not loaded and $trees_archive was not found. Export it with treesctl/export-native-image.sh, then copy the archive here. Exiting..${NOCOLOUR}"
+        exit 1
+      fi
+    fi
+    mkdir -p "$trees_data_dir"
+    check_container_exists "trees$UNIQUE_ID" "$trees_image"
+    # This locally supplied image is not managed by Watchtower.
+    WATCH_TOWER_LABEL=""
+    if CONTAINER_ID=$(sudo docker run -d --name "trees$UNIQUE_ID" --restart=always $LOGS_PARAM $DNS_VOLUME --mount "type=bind,source=$trees_data_dir,target=/data" "$trees_image" run-native); then
+      echo -e "${GREEN}Container trees$UNIQUE_ID started successfully.${NOCOLOUR}"
+    else
+      echo -e "${RED}Failed to start the Trees native client container. Exiting..${NOCOLOUR}"
+      exit 1
+    fi
+  fi
+
   # Starting Watchtower container for scoped floating-tag app images
   if [[ "$AUTO_UPDATE_CONTAINERS" == true && "$container_pulled" == false ]]; then
     echo -e "${YELLOW}Starting Internet Income Watchtower container..${NOCOLOUR}"
