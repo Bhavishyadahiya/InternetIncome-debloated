@@ -43,6 +43,7 @@ earn_fm_config_file="earnfm_config.json"
 redsocks_entrypoint_file="redsocks_entrypoint.sh"
 traffmonetizer_data_folder="traffmonetizerdata"
 titan_data_folder="titan-data"
+bandwidth_sharing_data_folder="bandwidth-sharing-data"
 ur_proxies_file="ur_proxies.txt"
 idlepay_proxies_file="idlepay_proxies.txt"
 ur_data_proxies_file="$urnetwork_data_folder/data/.urnetwork/proxy"
@@ -50,7 +51,7 @@ process_id_file="process.pid"
 required_files=($banner_file $properties_file $restart_file)
 files_to_be_removed=($earn_fm_config_file $dns_resolver_file $container_names_file $networks_file $ur_proxies_file $idlepay_proxies_file $ur_data_proxies_file $process_id_file $redsocks_entrypoint_file)
 folders_to_be_removed=()
-back_up_folders=($idlepay_data_folder $titan_data_folder $bitping_data_folder $urnetwork_data_folder $traffmonetizer_data_folder)
+back_up_folders=($idlepay_data_folder $titan_data_folder $bitping_data_folder $urnetwork_data_folder $traffmonetizer_data_folder $bandwidth_sharing_data_folder)
 back_up_files=($antgain_file $proxyrack_file)
 container_pulled=false
 docker_in_docker_detected=false
@@ -219,7 +220,9 @@ idlepay_only_enabled() {
        ( $PACKETSHARE_EMAIL && $PACKETSHARE_PASSWORD ) ||
        $PEER2PROFIT_EMAIL || $ANTGAIN_API_KEY || $WIZARD_GAIN_EMAIL ||
        $PACKETSTREAM_CID || $PROXYLITE_USER_ID || $UR_AUTH_TOKEN ||
-       $TITAN_HASH || "$TREES_ENABLED" == true ]]
+       $TITAN_HASH || "$TREES_ENABLED" == true ||
+       ( $BANDWIDTH_SHARING_EMAIL && $BANDWIDTH_SHARING_PASSWORD ) ||
+       -f "$PWD/$bandwidth_sharing_data_folder/com.bandwidth-app.desktop/device.json" ]]
 }
 
 # Start all containers
@@ -1146,6 +1149,43 @@ PYEOF
     else
       echo -e "${RED}Failed to start the Trees native client container. Exiting..${NOCOLOUR}"
       exit 1
+    fi
+  fi
+
+  # Starting Bandwidth Sharing container
+  if [[ ( $BANDWIDTH_SHARING_EMAIL && $BANDWIDTH_SHARING_PASSWORD ) || -f "$PWD/$bandwidth_sharing_data_folder/com.bandwidth-app.desktop/device.json" ]]; then
+    local bs_arch
+    bs_arch=$(uname -m)
+    if [[ "$bs_arch" != "x86_64" ]]; then
+      echo -e "${RED}Bandwidth Sharing only provides an x86_64 Linux client (detected $bs_arch). Ignoring Bandwidth Sharing..${NOCOLOUR}"
+    else
+      local bs_image="bandwidth-sharing:latest"
+      local bs_data_dir="$PWD/$bandwidth_sharing_data_folder"
+      if [[ -n "$i" ]]; then
+        bs_data_dir="$PWD/$bandwidth_sharing_data_folder/data$i"
+      fi
+      echo -e "${YELLOW}Starting Bandwidth Sharing container..${NOCOLOUR}"
+      if [ "$container_pulled" = false ]; then
+        if ! sudo docker image inspect "$bs_image" >/dev/null 2>&1; then
+          if [ -f "$PWD/bandwidth-sharing/Dockerfile" ]; then
+            echo -e "${YELLOW}Building Bandwidth Sharing image from bandwidth-sharing/..${NOCOLOUR}"
+            sudo docker build -f "$PWD/bandwidth-sharing/Dockerfile" -t "$bs_image" "$PWD/bandwidth-sharing"
+          else
+            echo -e "${RED}Bandwidth Sharing image $bs_image is not loaded and bandwidth-sharing/Dockerfile was not found. Exiting..${NOCOLOUR}"
+            exit 1
+          fi
+        fi
+      fi
+      mkdir -p "$bs_data_dir"
+      check_container_exists "bandwidthsharing$UNIQUE_ID$i" "$bs_image"
+      # This locally built image is not managed by Watchtower.
+      WATCH_TOWER_LABEL=""
+      if CONTAINER_ID=$(sudo docker run -d --name "bandwidthsharing$UNIQUE_ID$i" --restart=always $NETWORK_TUN $LOGS_PARAM $DNS_VOLUME --mount "type=bind,source=$bs_data_dir,target=/data" -e BANDWIDTH_SHARING_EMAIL="$BANDWIDTH_SHARING_EMAIL" -e BANDWIDTH_SHARING_PASSWORD="$BANDWIDTH_SHARING_PASSWORD" "$bs_image"); then
+        echo -e "${GREEN}Container bandwidthsharing$UNIQUE_ID$i started successfully.${NOCOLOUR}"
+      else
+        echo -e "${RED}Failed to start the Bandwidth Sharing container. Exiting..${NOCOLOUR}"
+        exit 1
+      fi
     fi
   fi
 

@@ -28,6 +28,7 @@ Enable only the projects you want in [`properties.conf`](properties.conf).
 | Project | Configuration to enable it | Notes |
 | --- | --- | --- |
 | AntGain | `ANTGAIN_API_KEY` | Saves its device ID in `antgain.txt`. |
+| Bandwidth Sharing | `BANDWIDTH_SHARING_EMAIL`, `BANDWIDTH_SHARING_PASSWORD` | Runs the official Linux client (`x86_64`) via Xvfb with persistent `bandwidth-sharing-data/`. |
 | BitPing | `BITPING_EMAIL`, `BITPING_PASSWORD` | Disable account MFA before using this client. |
 | EarnFM | `EARN_FM_API` | Standard client; optional Fleetshare mode below. |
 | IdlePay | `IDLEPAY_KEY` | Enrollment key; saved identity allows later starts without it. |
@@ -141,6 +142,16 @@ Trees uses the native client image built from the bundled `treesctl/` source. Yo
 3. Set `DEVICE_NAME` to the base name for this installation and `TREES_ENABLED=true` in `properties.conf`, then run `sudo bash internetIncome.sh --start`.
 
 When `USE_PROXIES=true`, the launcher starts one Trees container per proxy (`trees$UNIQUE_ID$i`), attaches it to that proxy's tunnel (`$NETWORK_TUN`), and stores each node's independent identity in `trees-data/data$i/`. When `USE_PROXIES=false`, it runs one container on the direct network using `trees-data/`. `--delete` removes the containers while preserving `trees-data/`.
+
+## Bandwidth Sharing setup
+
+Bandwidth Sharing (`https://bandwidth-sharing.com`) runs the official `x86_64` Linux desktop client inside a headless container (`bandwidth-sharing/Dockerfile`) using `Xvfb`:
+
+1. **Image setup (automatic):** On `--start`, if `bandwidth-sharing:latest` is not already loaded in Docker, the launcher builds it automatically from `bandwidth-sharing/Dockerfile` (downloading `bandwidth-sharing-linux-x86_64.tar.gz`).
+2. **Authentication:**
+   - Set `BANDWIDTH_SHARING_EMAIL` and `BANDWIDTH_SHARING_PASSWORD` in `properties.conf` so the container signs in and saves the session token automatically.
+   - If you have already set up the desktop app on another Linux machine, you can also copy `~/.local/share/com.bandwidth-app.desktop/` into `bandwidth-sharing-data/com.bandwidth-app.desktop/` to reuse its `device.json`, `device.gateways.json`, and `session` directly.
+3. Run `sudo bash internetIncome.sh --start`. `--delete` removes the containers while preserving `bandwidth-sharing-data/` (use `--deleteBackup` to remove saved data).
 
 ## IdlePay setup
 
