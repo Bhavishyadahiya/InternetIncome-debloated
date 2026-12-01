@@ -219,7 +219,7 @@ idlepay_only_enabled() {
        ( $PACKETSHARE_EMAIL && $PACKETSHARE_PASSWORD ) ||
        $PEER2PROFIT_EMAIL || $ANTGAIN_API_KEY || $WIZARD_GAIN_EMAIL ||
        $PACKETSTREAM_CID || $PROXYLITE_USER_ID || $UR_AUTH_TOKEN ||
-       $TITAN_HASH ]]
+       $TITAN_HASH || "$TREES_ENABLED" == true ]]
 }
 
 # Start all containers
