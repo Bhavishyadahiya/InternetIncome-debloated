@@ -1180,7 +1180,8 @@ PYEOF
       check_container_exists "bandwidthsharing$UNIQUE_ID$i" "$bs_image"
       # This locally built image is not managed by Watchtower.
       WATCH_TOWER_LABEL=""
-      if CONTAINER_ID=$(sudo docker run -d --name "bandwidthsharing$UNIQUE_ID$i" --restart=always $NETWORK_TUN $LOGS_PARAM $DNS_VOLUME --mount "type=bind,source=$bs_data_dir,target=/data" -e BANDWIDTH_SHARING_EMAIL="$BANDWIDTH_SHARING_EMAIL" -e BANDWIDTH_SHARING_PASSWORD="$BANDWIDTH_SHARING_PASSWORD" "$bs_image"); then
+      local bs_device_name="${DEVICE_NAME}${i}"
+      if CONTAINER_ID=$(sudo docker run -d --name "bandwidthsharing$UNIQUE_ID$i" --restart=always $NETWORK_TUN $LOGS_PARAM $DNS_VOLUME --mount "type=bind,source=$bs_data_dir,target=/data" -e BANDWIDTH_SHARING_EMAIL="$BANDWIDTH_SHARING_EMAIL" -e BANDWIDTH_SHARING_PASSWORD="$BANDWIDTH_SHARING_PASSWORD" -e DEVICE_NAME="$bs_device_name" "$bs_image"); then
         echo -e "${GREEN}Container bandwidthsharing$UNIQUE_ID$i started successfully.${NOCOLOUR}"
       else
         echo -e "${RED}Failed to start the Bandwidth Sharing container. Exiting..${NOCOLOUR}"

@@ -3,6 +3,7 @@
 
 import json
 import os
+import socket
 import sys
 import urllib.error
 import urllib.request
@@ -92,12 +93,32 @@ def main():
         print(f"Warning: /me returned HTTP {status}: {me}", file=sys.stderr)
 
     if not os.path.isfile(device_file) or not os.path.isfile(gateways_file):
-        print(
-            "Note: device.json / device.gateways.json not yet present in "
-            f"{DATA_DIR}. Starting the client; if sharing does not begin automatically, "
-            "complete one-time setup in the desktop app and copy com.bandwidth-app.desktop/ "
-            "into bandwidth-sharing-data/."
+        device_name = (os.environ.get("DEVICE_NAME") or "").strip() or socket.gethostname()
+        print(f"Enrolling Bandwidth Sharing device '{device_name}'...")
+        status, setup = api_request(
+            "/devices",
+            method="POST",
+            token=token,
+            payload={
+                "name": device_name,
+                "platform": "linux",
+                "app_version": "0.3.3",
+            },
         )
+        if status not in (200, 201) or not isinstance(setup.get("config"), dict):
+            err = setup.get("error") or setup
+            print(f"Bandwidth Sharing device enrollment failed (HTTP {status}): {err}", file=sys.stderr)
+            return 1
+
+        config = setup["config"]
+        with open(device_file, "w", encoding="utf-8") as f:
+            json.dump(config, f)
+        os.chmod(device_file, 0o600)
+
+        with open(gateways_file, "w", encoding="utf-8") as f:
+            json.dump({"gateways": config.get("gateways", [])}, f)
+        os.chmod(gateways_file, 0o600)
+        print(f"Device '{device_name}' enrolled (id={config.get('device_id')}).")
 
     return 0
 
