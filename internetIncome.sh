@@ -1013,6 +1013,12 @@ RSEOF
       fi
     fi
     mkdir -p "$trees_data_dir"
+    local trees_device_index="${i:-1}"
+    local trees_device_name="${DEVICE_NAME}${trees_device_index}"
+    if ! sudo docker run --rm $LOGS_PARAM $DNS_VOLUME --mount "type=bind,source=$trees_data_dir,target=/data" "$trees_image" register "$trees_device_name"; then
+      echo -e "${RED}Trees registration failed. Complete the one-time login in trees-data/ first, then run --start again. Exiting..${NOCOLOUR}"
+      exit 1
+    fi
     check_container_exists "trees$UNIQUE_ID" "$trees_image"
     # This locally supplied image is not managed by Watchtower.
     WATCH_TOWER_LABEL=""

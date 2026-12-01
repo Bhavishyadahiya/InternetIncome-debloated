@@ -132,22 +132,21 @@ The script records container names in `containernames.txt`. Complete any provide
 
 ## Trees setup
 
-Trees uses the native client image built from the Trees client source. Complete its interactive login and device registration once before enabling the container:
+Trees uses the native client image built from the Trees client source. Complete its interactive login once; the launcher performs device registration automatically:
 
 1. Build and export the image with `treesctl/export-native-image.sh`, then copy `treesctl-native.tar` to the directory containing `internetIncome.sh`.
-2. Load the archive and create a unique device identity (replace `my-trees-node` with the name for this device):
+2. Load the archive and complete the one-time interactive login:
 
    ```sh
    sudo docker load -i treesctl-native.tar
    mkdir -p trees-data
    sudo docker run --rm -it -v "$PWD/trees-data:/data" treesctl-native:latest login
-   sudo docker run --rm -it -v "$PWD/trees-data:/data" treesctl-native:latest register my-trees-node
    ```
 
    Finish sign-in in a browser, then paste the printed `trees://auth/callback?code=...` callback when prompted.
-3. Set `TREES_ENABLED=true` in `properties.conf` and run `sudo bash internetIncome.sh --start`. If the image is not loaded, the launcher loads `treesctl-native.tar` automatically.
+3. Set `DEVICE_NAME` to the base name for this installation and `TREES_ENABLED=true` in `properties.conf`, then run `sudo bash internetIncome.sh --start`. The launcher registers the device automatically as `${DEVICE_NAME}1` after login. If the image is not loaded, it loads `treesctl-native.tar` automatically.
 
-The Trees container uses its own direct Docker connection and does not join the script's proxy tunnels. The service may reject VPN/datacenter IPs or multiple devices sharing one network. Keep `trees-data/` unique to this node; `--delete` removes the container but preserves its identity. Do not copy one node's state directory to other devices.
+The Trees container uses its own direct Docker connection and does not join the script's proxy tunnels. The service may reject VPN/datacenter IPs or multiple devices sharing one network. Keep `trees-data/` unique to this node; `--delete` removes the container but preserves its identity. Do not copy one node's state directory to other devices. Use a different `DEVICE_NAME` base and state directory for each InternetIncome installation.
 
 ## IdlePay setup
 
