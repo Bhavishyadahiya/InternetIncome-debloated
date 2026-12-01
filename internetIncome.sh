@@ -219,7 +219,7 @@ idlepay_only_enabled() {
        ( $PACKETSHARE_EMAIL && $PACKETSHARE_PASSWORD ) ||
        $PEER2PROFIT_EMAIL || $ANTGAIN_API_KEY || $WIZARD_GAIN_EMAIL ||
        $PACKETSTREAM_CID || $PROXYLITE_USER_ID || $UR_AUTH_TOKEN ||
-       $TITAN_HASH ]]
+       $TITAN_HASH || "$TREES_ENABLED" == true ]]
 }
 
 # Start all containers
@@ -993,6 +993,159 @@ RSEOF
   else
     if [[ "$container_pulled" == false && "$ENABLE_LOGS" == true ]]; then
       echo -e "${RED}IdlePay enrollment key is not configured. Ignoring IdlePay..${NOCOLOUR}"
+    fi
+  fi
+
+  # Starting Trees native client (one container per proxy when USE_PROXIES=true, or direct once).
+  # Each node keeps its own persistent state in trees-data/ (or trees-data/data$i/).
+  if [[ "$TREES_ENABLED" == true ]]; then
+    local trees_image="treesctl-native:latest"
+    local trees_archive="$PWD/treesctl-native.tar"
+    local trees_data_dir="$PWD/trees-data"
+    if [[ -n "$i" ]]; then
+      trees_data_dir="$PWD/trees-data/data$i"
+    fi
+    local trees_cookies_file="${TREES_COOKIES_FILE:-trees-cookies.txt}"
+    if [[ "$trees_cookies_file" != /* ]]; then
+      trees_cookies_file="$PWD/$trees_cookies_file"
+    fi
+    if [ ! -f "$trees_cookies_file" ] && [ -f "$PWD/trees_cookies.json" ]; then
+      trees_cookies_file="$PWD/trees_cookies.json"
+    fi
+    echo -e "${YELLOW}Starting Trees native client container..${NOCOLOUR}"
+    if [ "$container_pulled" = false ]; then
+      if ! sudo docker image inspect "$trees_image" >/dev/null 2>&1; then
+        if [ -f "$trees_archive" ]; then
+          echo -e "${YELLOW}Loading Trees image archive..${NOCOLOUR}"
+          sudo docker load -i "$trees_archive"
+        elif [ -f "$PWD/treesctl/Dockerfile.native" ]; then
+          echo -e "${YELLOW}Building Trees native image from treesctl/..${NOCOLOUR}"
+          sudo docker build -f "$PWD/treesctl/Dockerfile.native" -t "$trees_image" "$PWD/treesctl"
+        else
+          echo -e "${RED}Trees image $trees_image is not loaded and neither $trees_archive nor treesctl/Dockerfile.native was found. Exiting..${NOCOLOUR}"
+          exit 1
+        fi
+      fi
+    fi
+    mkdir -p "$trees_data_dir"
+    if [ ! -f "$trees_data_dir/state.json" ] || ! grep -q '"refresh_token"[[:space:]]*:[[:space:]]*"[^"]\+"' "$trees_data_dir/state.json" 2>/dev/null; then
+      if [ -f "$trees_cookies_file" ]; then
+        echo -e "${YELLOW}No Trees login found in $trees_data_dir; authenticating via $trees_cookies_file..${NOCOLOUR}"
+        local trees_exchange_code=""
+        if ! trees_exchange_code=$(python3 - "$trees_cookies_file" <<'PYEOF'
+import http.cookiejar
+import json
+import sys
+import urllib.error
+import urllib.request
+from urllib.parse import parse_qs, urlparse
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+cj = http.cookiejar.CookieJar()
+with open(sys.argv[1], "r", encoding="utf-8") as f:
+    raw = f.read().strip()
+
+def add_cookie(domain, name, value, path="/"):
+    cj.set_cookie(http.cookiejar.Cookie(
+        version=0, name=name, value=value,
+        port=None, port_specified=False,
+        domain=domain, domain_specified=True,
+        domain_initial_dot=domain.startswith("."),
+        path=path, path_specified=True,
+        secure=True, expires=None, discard=True,
+        comment=None, comment_url=None, rest={}, rfc2109=False
+    ))
+
+if raw.startswith("[") or raw.startswith("{"):
+    data = json.loads(raw)
+    if isinstance(data, dict):
+        data = data.get("cookies", [])
+    for c in data:
+        domain = c.get("domain", "")
+        if domain and c.get("name"):
+            add_cookie(domain, c["name"], c.get("value", ""), c.get("path", "/"))
+elif "\t" in raw:
+    for line in raw.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) >= 7:
+            add_cookie(parts[0], parts[5], parts[6], parts[2] or "/")
+else:
+    for part in raw.split(";"):
+        if "=" in part:
+            k, v = part.strip().split("=", 1)
+            add_cookie("auth.trees.app", k.strip(), v.strip())
+            add_cookie(".trees.app", k.strip(), v.strip())
+
+opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj), NoRedirect())
+opener.addheaders = [("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")]
+
+url = "https://api.trees.app/api/v1/accounts/login?client_type=desktop&redirect_uri=trees%3A%2F%2Fauth%2Fcallback"
+for _ in range(12):
+    req = urllib.request.Request(url, method="GET")
+    try:
+        resp = opener.open(req, timeout=20)
+        headers = resp.headers
+    except urllib.error.HTTPError as e:
+        headers = e.headers
+    loc = headers.get("Location")
+    if not loc:
+        sys.stderr.write(f"Trees cookie auth stopped without redirect at {url}\n")
+        sys.exit(1)
+    if "/accounts/auth-success/" in loc and "exchange=" in loc:
+        qs = parse_qs(urlparse(loc).query)
+        code = qs.get("exchange", [""])[0]
+        if code:
+            print(code)
+            sys.exit(0)
+    if loc.startswith("trees://"):
+        qs = parse_qs(urlparse(loc).query)
+        code = qs.get("code", [""])[0]
+        if code:
+            print(code)
+            sys.exit(0)
+    if loc.startswith("/"):
+        p = urlparse(url)
+        url = f"{p.scheme}://{p.netloc}{loc}"
+    else:
+        url = loc
+
+sys.stderr.write("Trees cookie auth exceeded max redirects\n")
+sys.exit(1)
+PYEOF
+); then
+          echo -e "${RED}Trees cookie authentication failed. Refresh $trees_cookies_file or log in manually. Exiting..${NOCOLOUR}"
+          exit 1
+        fi
+        if ! sudo docker run --rm $LOGS_PARAM $DNS_VOLUME --mount "type=bind,source=$trees_data_dir,target=/data" "$trees_image" login "$trees_exchange_code"; then
+          echo -e "${RED}Trees token exchange failed for $trees_data_dir. Exiting..${NOCOLOUR}"
+          exit 1
+        fi
+        sleep 1
+      else
+        echo -e "${RED}Trees is not logged in in $trees_data_dir and $trees_cookies_file was not found. Export cookies or run manual login first. Exiting..${NOCOLOUR}"
+        exit 1
+      fi
+    fi
+    local trees_device_index="${i:-1}"
+    local trees_device_name="${DEVICE_NAME}${trees_device_index}"
+    if ! sudo docker run --rm $LOGS_PARAM $DNS_VOLUME --mount "type=bind,source=$trees_data_dir,target=/data" "$trees_image" register "$trees_device_name"; then
+      echo -e "${RED}Trees registration failed for $trees_device_name. Exiting..${NOCOLOUR}"
+      exit 1
+    fi
+    check_container_exists "trees$UNIQUE_ID$i" "$trees_image"
+    # This locally supplied image is not managed by Watchtower.
+    WATCH_TOWER_LABEL=""
+    if CONTAINER_ID=$(sudo docker run -d --name "trees$UNIQUE_ID$i" --restart=always $NETWORK_TUN $LOGS_PARAM $DNS_VOLUME --mount "type=bind,source=$trees_data_dir,target=/data" "$trees_image" run-native); then
+      echo -e "${GREEN}Container trees$UNIQUE_ID$i started successfully.${NOCOLOUR}"
+    else
+      echo -e "${RED}Failed to start the Trees native client container. Exiting..${NOCOLOUR}"
+      exit 1
     fi
   fi
 

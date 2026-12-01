@@ -21,7 +21,7 @@ Compared with the original browser-heavy setup, this fork offers:
 
 ## Supported projects
 
-The script contains integrations for **17 projects**. “Supported” means a launch path exists; it does not guarantee that a provider still accepts Docker, your account, or your IP type.
+The script contains integrations for **18 projects**. “Supported” means a launch path exists; it does not guarantee that a provider still accepts Docker, your account, or your IP type.
 
 Enable only the projects you want in [`properties.conf`](properties.conf).
 
@@ -40,6 +40,7 @@ Enable only the projects you want in [`properties.conf`](properties.conf).
 | ProxyRack | `PROXYRACK_API` | Saves its device ID in `proxyrack.txt`. |
 | Repocket | `REPOCKET_API` | API key only; email is no longer required. |
 | Titan Network | `TITAN_HASH` | This launcher starts only one Titan device per directory. |
+| Trees | `TREES_ENABLED=true` | Uses the exported native client image and a persistent per-device `trees-data/` identity; direct connection only. |
 | Traffmonetizer | `TRAFFMONETIZER_TOKEN` | Selects an image for the host architecture. |
 | URnetwork | `UR_AUTH_TOKEN` | Keep a nonempty token setting; saved authentication is reused after enrollment. |
 | Wipter | `WIPTER_EMAIL`, `WIPTER_PASSWORD` | Uses a third-party Docker wrapper. |
@@ -99,6 +100,7 @@ Edit `properties.conf`:
 DEVICE_NAME='my-server'
 REPOCKET_API='your_repocket_api_key'
 IDLEPAY_KEY='ipk_your_enrollment_key'
+TREES_ENABLED=true
 USE_PROXIES=false
 ```
 
@@ -127,6 +129,18 @@ sudo bash internetIncome.sh --start
 ```
 
 The script records container names in `containernames.txt`. Complete any provider-specific enrollment or dashboard linking shown in the output.
+
+## Trees setup
+
+Trees uses the native client image built from the bundled `treesctl/` source. You can either authenticate automatically with exported browser cookies (recommended for multi-node / proxy deployments) or complete a one-time manual login:
+
+1. **Image setup (automatic):** On `--start`, if `treesctl-native:latest` is not already loaded in Docker, the launcher loads `treesctl-native.tar` if present or builds the image automatically from `treesctl/Dockerfile.native`.
+2. **Automatic cookie login (recommended for 1 or many nodes):**
+   Paste your exported browser cookies for `trees.app` / `auth.trees.app` into `trees-cookies.txt` in the same directory (or set `TREES_COOKIES_FILE` in `properties.conf`; JSON export, Netscape `cookies.txt`, and `Cookie:` header formats are all supported). On `--start`, any node without an existing `state.json` will automatically mint a fresh OAuth code via `trees-cookies.txt`, run `login`, and `register` its own unique device.
+   *(Manual fallback for a single node: `sudo docker run --rm -it -v "$PWD/trees-data:/data" treesctl-native:latest login` and paste the `trees://auth/callback?code=...` URL.)*
+3. Set `DEVICE_NAME` to the base name for this installation and `TREES_ENABLED=true` in `properties.conf`, then run `sudo bash internetIncome.sh --start`.
+
+When `USE_PROXIES=true`, the launcher starts one Trees container per proxy (`trees$UNIQUE_ID$i`), attaches it to that proxy's tunnel (`$NETWORK_TUN`), and stores each node's independent identity in `trees-data/data$i/`. When `USE_PROXIES=false`, it runs one container on the direct network using `trees-data/`. `--delete` removes the containers while preserving `trees-data/`.
 
 ## IdlePay setup
 
