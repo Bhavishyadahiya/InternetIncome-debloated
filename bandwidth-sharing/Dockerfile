@@ -10,7 +10,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         dbus \
         dbus-x11 \
         libdbus-1-3 \
+        libx11-6 \
         libx11-xcb1 \
+        libxcursor1 \
+        libxi6 \
+        libxkbcommon0 \
+        libxkbcommon-x11-0 \
         python3 \
         xvfb \
     && rm -rf /var/lib/apt/lists/*
