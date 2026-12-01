@@ -1005,9 +1005,12 @@ RSEOF
     if [[ -n "$i" ]]; then
       trees_data_dir="$PWD/trees-data/data$i"
     fi
-    local trees_cookies_file="${TREES_COOKIES_FILE:-trees_cookies.json}"
+    local trees_cookies_file="${TREES_COOKIES_FILE:-trees-cookies.txt}"
     if [[ "$trees_cookies_file" != /* ]]; then
       trees_cookies_file="$PWD/$trees_cookies_file"
+    fi
+    if [ ! -f "$trees_cookies_file" ] && [ -f "$PWD/trees_cookies.json" ]; then
+      trees_cookies_file="$PWD/trees_cookies.json"
     fi
     echo -e "${YELLOW}Starting Trees native client container..${NOCOLOUR}"
     if [ "$container_pulled" = false ]; then
@@ -1040,21 +1043,41 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 cj = http.cookiejar.CookieJar()
 with open(sys.argv[1], "r", encoding="utf-8") as f:
-    cookies = json.load(f)
+    raw = f.read().strip()
 
-for c in cookies:
-    domain = c.get("domain", "")
-    if not domain or not c.get("name"):
-        continue
+def add_cookie(domain, name, value, path="/"):
     cj.set_cookie(http.cookiejar.Cookie(
-        version=0, name=c["name"], value=c.get("value", ""),
+        version=0, name=name, value=value,
         port=None, port_specified=False,
         domain=domain, domain_specified=True,
         domain_initial_dot=domain.startswith("."),
-        path=c.get("path", "/"), path_specified=True,
+        path=path, path_specified=True,
         secure=True, expires=None, discard=True,
         comment=None, comment_url=None, rest={}, rfc2109=False
     ))
+
+if raw.startswith("[") or raw.startswith("{"):
+    data = json.loads(raw)
+    if isinstance(data, dict):
+        data = data.get("cookies", [])
+    for c in data:
+        domain = c.get("domain", "")
+        if domain and c.get("name"):
+            add_cookie(domain, c["name"], c.get("value", ""), c.get("path", "/"))
+elif "\t" in raw:
+    for line in raw.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) >= 7:
+            add_cookie(parts[0], parts[5], parts[6], parts[2] or "/")
+else:
+    for part in raw.split(";"):
+        if "=" in part:
+            k, v = part.strip().split("=", 1)
+            add_cookie("auth.trees.app", k.strip(), v.strip())
+            add_cookie(".trees.app", k.strip(), v.strip())
 
 opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj), NoRedirect())
 opener.addheaders = [("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")]

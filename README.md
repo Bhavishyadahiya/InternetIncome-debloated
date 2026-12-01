@@ -136,7 +136,7 @@ Trees uses the native client image built from the Trees client source. You can e
 
 1. Build and export the image with `treesctl/export-native-image.sh`, then copy `treesctl-native.tar` to the directory containing `internetIncome.sh`.
 2. **Automatic cookie login (recommended for 1 or many nodes):**
-   Export your logged-in browser cookies for `trees.app` / `auth.trees.app` to `trees_cookies.json` in the same directory (or set `TREES_COOKIES_FILE` in `properties.conf`). On `--start`, any node without an existing `state.json` will automatically mint a fresh OAuth code via `trees_cookies.json`, run `login`, and `register` its own unique device.
+   Paste your exported browser cookies for `trees.app` / `auth.trees.app` into `trees-cookies.txt` in the same directory (or set `TREES_COOKIES_FILE` in `properties.conf`; JSON export, Netscape `cookies.txt`, and `Cookie:` header formats are all supported). On `--start`, any node without an existing `state.json` will automatically mint a fresh OAuth code via `trees-cookies.txt`, run `login`, and `register` its own unique device.
    *(Manual fallback for a single node: `sudo docker run --rm -it -v "$PWD/trees-data:/data" treesctl-native:latest login` and paste the `trees://auth/callback?code=...` URL.)*
 3. Set `DEVICE_NAME` to the base name for this installation and `TREES_ENABLED=true` in `properties.conf`, then run `sudo bash internetIncome.sh --start`.
 
