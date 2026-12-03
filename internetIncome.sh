@@ -1137,7 +1137,9 @@ PYEOF
     fi
     local trees_device_index="${i:-1}"
     local trees_device_name="${DEVICE_NAME}${trees_device_index}"
-    if ! sudo docker run --rm $LOGS_PARAM $DNS_VOLUME --mount "type=bind,source=$trees_data_dir,target=/data" "$trees_image" register "$trees_device_name"; then
+    if grep -q '"device_id"[[:space:]]*:[[:space:]]*"[^"]\+"' "$trees_data_dir/state.json" 2>/dev/null && grep -q '"sdk_token"[[:space:]]*:[[:space:]]*"[^"]\+"' "$trees_data_dir/state.json" 2>/dev/null; then
+      echo -e "${GREEN}Reusing saved Trees device identity in $trees_data_dir.${NOCOLOUR}"
+    elif ! sudo docker run --rm $LOGS_PARAM $DNS_VOLUME --mount "type=bind,source=$trees_data_dir,target=/data" "$trees_image" register "$trees_device_name"; then
       echo -e "${RED}Trees registration failed for $trees_device_name. Exiting..${NOCOLOUR}"
       exit 1
     fi

@@ -262,28 +262,41 @@ func cmdRegister(args []string) error {
 		name = h
 	}
 	if st.DeviceID != "" {
-		// verify it still exists server-side
-		var list struct {
-			Results []struct {
-				HardwareID      string `json:"hardware_id"`
-				OperatingSystem string `json:"operating_system"`
-			} `json:"results"`
-		}
-		if err := api.do("GET", "devices/", nil, &list, true); err != nil {
-			return fmt.Errorf("verify existing device before registration: %w", err)
-		}
-		for _, d := range list.Results {
-			if d.HardwareID != st.DeviceID {
-				continue
+		// verify it still exists server-side across all pages
+		path := "devices/"
+		for path != "" {
+			var list struct {
+				Next    string `json:"next"`
+				Results []struct {
+					HardwareID      string `json:"hardware_id"`
+					OperatingSystem string `json:"operating_system"`
+				} `json:"results"`
 			}
-			if st.DeviceOS == nativeDeviceOS || d.OperatingSystem == nativeDeviceOS {
-				st.DeviceOS = nativeDeviceOS
-				fmt.Println("device already registered:", st.DeviceID)
-				return st.save()
+			if err := api.do("GET", path, nil, &list, true); err != nil {
+				return fmt.Errorf("verify existing device before registration: %w", err)
 			}
-			logf("existing device reports %q; registering a new %s desktop identity", d.OperatingSystem, nativeDeviceOS)
-			st.DeviceID, st.DeviceOS, st.SdkToken = "", "", ""
-			break
+			for _, d := range list.Results {
+				if d.HardwareID != st.DeviceID {
+					continue
+				}
+				if st.DeviceOS == nativeDeviceOS || d.OperatingSystem == nativeDeviceOS {
+					st.DeviceOS = nativeDeviceOS
+					fmt.Println("device already registered:", st.DeviceID)
+					return st.save()
+				}
+				logf("existing device reports %q; registering a new %s desktop identity", d.OperatingSystem, nativeDeviceOS)
+				st.DeviceID, st.DeviceOS, st.SdkToken = "", "", ""
+				path = ""
+				break
+			}
+			if st.DeviceID == "" || list.Next == "" {
+				break
+			}
+			u, err := url.Parse(list.Next)
+			if err != nil || u.RawQuery == "" {
+				break
+			}
+			path = "devices/?" + u.RawQuery
 		}
 	}
 	var resp struct {
