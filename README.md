@@ -21,7 +21,7 @@ Compared with the original browser-heavy setup, this fork offers:
 
 ## Supported projects
 
-The script contains integrations for **18 projects**. “Supported” means a launch path exists; it does not guarantee that a provider still accepts Docker, your account, or your IP type.
+The script contains integrations for **20 projects**. “Supported” means a launch path exists; it does not guarantee that a provider still accepts Docker, your account, or your IP type.
 
 Enable only the projects you want in [`properties.conf`](properties.conf).
 
@@ -32,6 +32,7 @@ Enable only the projects you want in [`properties.conf`](properties.conf).
 | BitPing | `BITPING_EMAIL`, `BITPING_PASSWORD` | Disable account MFA before using this client. |
 | EarnFM | `EARN_FM_API` | Standard client; optional Fleetshare mode below. |
 | IdlePay | `IDLEPAY_KEY` | Enrollment key; saved identity allows later starts without it. |
+| NetYield | `NETYIELD_API_KEY` | Runs with a read-only rootfs and persistent `netyield-data/` identity. |
 | PacketShare | `PACKETSHARE_EMAIL`, `PACKETSHARE_PASSWORD` | Uses your PacketShare account email and password. |
 | PacketStream | `PACKETSTREAM_CID` | Uses your account's CID. |
 | Pawns / IPRoyal | `IPROYALS_EMAIL`, `IPROYALS_PASSWORD` | Uses the Pawns CLI and `on-failure:5` restart policy. |
@@ -207,13 +208,20 @@ The limits apply in both direct and proxy mode, and do not affect other apps or 
 - `ENABLE_LOGS=true`: enable bounded container logs for troubleshooting. Logs are disabled by default.
 - `AUTO_UPDATE_CONTAINERS=true`: start one scoped Watchtower helper that checks every 24 hours. Only this run's app images tagged `latest`, `arm64v8`, or `arm32v7` are eligible. Pinned tunnels and other helper containers are excluded. Default: `false`.
 
+### AppArmor / AF_UNIX compatibility
+
+On hosts running kernels with AppArmor `af_unix` mediation enabled (such as Proxmox 9, Debian 13, and recent Ubuntu releases, where `cat /sys/kernel/security/apparmor/features/network/af_unix` prints `yes`), Docker's generated `docker-default` profile can block container `AF_UNIX` sockets. This causes `tun2socks` to fail with `get mtu: permission denied` and breaks DNS/UNIX-socket IPC inside containers.
+
+- **Automatic handling:** During `--start`, `internetIncome.sh` checks whether Docker uses AppArmor and whether `af_unix` mediation is enabled. On affected hosts, it automatically loads [`apparmor/docker-tun`](apparmor/docker-tun) (persisted to `/etc/apparmor.d/docker-tun`) and passes `--security-opt apparmor=docker-tun` to containers. On hosts without AppArmor or without `af_unix` mediation, nothing is installed or changed.
+- **Manual install / recreate / verify:** See [`apparmor/README.md`](apparmor/README.md) for manual `apparmor_parser` commands, recreating existing containers (`--delete` then `--start`), and verifying active profiles with `docker inspect`.
+
 ### Stop and remove containers
 
 ```sh
 sudo bash internetIncome.sh --delete
 ```
 
-This removes tracked containers and generated runtime files. Saved identities/authentication for IdlePay, AntGain, ProxyRack, Titan, BitPing, URnetwork, and Traffmonetizer are retained for reuse.
+This removes tracked containers and generated runtime files. Saved identities/authentication for IdlePay, NetYield, AntGain, ProxyRack, Titan, BitPing, URnetwork, and Traffmonetizer are retained for reuse.
 
 Additional cleanup can list containers outside this project whose parent network container no longer exists; deleting those requires confirmation. Startup also asks before deleting existing direct-connection containers of the same image.
 
