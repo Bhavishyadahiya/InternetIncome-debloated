@@ -21,7 +21,7 @@ Compared with the original browser-heavy setup, this fork offers:
 
 ## Supported projects
 
-The script contains integrations for **20 projects**. “Supported” means a launch path exists; it does not guarantee that a provider still accepts Docker, your account, or your IP type.
+The script contains integrations for **21 projects**. “Supported” means a launch path exists; it does not guarantee that a provider still accepts Docker, your account, or your IP type.
 
 Enable only the projects you want in [`properties.conf`](properties.conf).
 
@@ -38,13 +38,14 @@ Enable only the projects you want in [`properties.conf`](properties.conf).
 | Pawns / IPRoyal | `IPROYALS_EMAIL`, `IPROYALS_PASSWORD` | Uses the Pawns CLI and `on-failure:5` restart policy. |
 | Peer2Profit | `PEER2PROFIT_EMAIL` | Legacy integration; official Docker support was withdrawn. |
 | ProxyBase | `PROXYBASE_ACCOUNT_ID` | Account ID is passed to the peer CLI. |
+| ProxyBase XYZ | `PROXYBASEXYZ_MNEMONIC` | Uses `ghcr.io/proxybasehq/proxybase-cli:latest` with persistent `proxybasexyz-data/`; optional aggregate SOCKS5 mode below. |
 | ProxyLite | `PROXYLITE_USER_ID` | Includes a daily restart helper. |
 | ProxyRack | `PROXYRACK_API` | Saves its device ID in `proxyrack.txt`. |
 | Repocket | `REPOCKET_API` | API key only; email is no longer required. |
 | Titan Network | `TITAN_HASH` | This launcher starts only one Titan device per directory. |
 | Trees | `TREES_ENABLED=true` | Uses the exported native client image and a persistent per-device `trees-data/` identity; direct connection only. |
 | Traffmonetizer | `TRAFFMONETIZER_TOKEN` | Selects an image for the host architecture. |
-| URnetwork | `UR_AUTH_TOKEN` | Keep a nonempty token setting; saved authentication is reused after enrollment. |
+| URnetwork | `UR_AUTH_TOKEN` | Runs via Meso Miner (`ghcr.io/urfoundation/meso-miner:latest`); saved JWT is reused after enrollment. |
 | Wipter | `WIPTER_EMAIL`, `WIPTER_PASSWORD` | Uses a third-party Docker wrapper. |
 | WizardGain | `WIZARD_GAIN_EMAIL` | Email-based worker configuration. |
 
@@ -52,6 +53,7 @@ Enable only the projects you want in [`properties.conf`](properties.conf).
 
 - **EarnFM Fleetshare:** set `USE_EARN_FM_FLEETSHARE=true` alongside `EARN_FM_API`. Uses SOCKS5 proxies from `proxies.txt` in one Fleetshare container instead of the standard client.
 - **URnetwork:** set `UR_NETWORK_PROXY_MODE=true` alongside `UR_AUTH_TOKEN` to aggregate SOCKS5 proxies in one provider container. For initial enrollment, run the script promptly after copying the short-lived auth token.
+- **ProxyBase XYZ:** set `PROXYBASEXYZ_PROXY_MODE=true` alongside `PROXYBASEXYZ_MNEMONIC` to run SOCKS5 proxies from `proxies.txt` in a single container (`proxybasexyz-data/data-proxy/`).
 - **IdlePay:** automatically uses one native proxy-list container when `USE_PROXIES=true`.
 
 ## Removed projects and components
@@ -187,10 +189,10 @@ Per [IdlePay's sharing documentation](https://idlepay.io/docs/sharing#proxy-form
 | --- | --- |
 | `auto` | HEV for SOCKS5 with `USE_SOCKS5_DNS=true`; tun2proxy for HTTP/HTTPS/SOCKS4/SOCKS5; tun2socks otherwise. |
 | `tun2socks` | Force the full IP tunnel using `xjasonlyu/tun2socks:v2.7.0`. |
-| `tun2proxy` | Force `ghcr.io/tun2proxy/tun2proxy:v0.8.7`. |
+| `tun2proxy` | Force `ghcr.io/tun2proxy/tun2proxy:v0.8.10`. |
 | `redsocks` | TCP-only redirector. **UDP and DNS go directly, not through the proxy.** |
 
-HEV is pinned to `2.20.0`. `USE_DNS_OVER_HTTPS=true` selects tun2proxy's `--dns over-tcp` option; the setting name does not mean every tunnel engine provides HTTPS DNS. Neither Docker nor these settings guarantee anonymity or prevent every network leak.
+HEV is pinned to `2.21.0`. `USE_DNS_OVER_HTTPS=true` selects tun2proxy's `--dns over-tcp` option; the setting name does not mean every tunnel engine provides HTTPS DNS. Neither Docker nor these settings guarantee anonymity or prevent every network leak.
 
 ### Wipter resource limits
 
@@ -221,7 +223,7 @@ On hosts running kernels with AppArmor `af_unix` mediation enabled (such as Prox
 sudo bash internetIncome.sh --delete
 ```
 
-This removes tracked containers and generated runtime files. Saved identities/authentication for IdlePay, NetYield, AntGain, ProxyRack, Titan, BitPing, URnetwork, and Traffmonetizer are retained for reuse.
+This removes tracked containers and generated runtime files. Saved identities/authentication for IdlePay, NetYield, ProxyBase XYZ, AntGain, ProxyRack, Titan, BitPing, URnetwork, and Traffmonetizer are retained for reuse.
 
 Additional cleanup can list containers outside this project whose parent network container no longer exists; deleting those requires confirmation. Startup also asks before deleting existing direct-connection containers of the same image.
 
@@ -235,6 +237,6 @@ sudo bash internetIncome.sh --deleteBackup
 
 ## Attribution and license
 
-Based on [engageub/InternetIncome](https://github.com/engageub/InternetIncome). Relevant upstream script changes were synchronized on November 14, 2026, against commit `d514430737d184ef7c3043e5b516d038f71f3989`, while preserving this fork's exclusions and custom tunnel selection.
+Based on [engageub/InternetIncome](https://github.com/engageub/InternetIncome). Relevant upstream script changes were synchronized on December 20, 2026, against `main` commit `1c03d8e8` (plus ProxyBase XYZ from `test` commit `782a88cf`), while preserving this fork's exclusions, custom tunnel selection, and AppArmor compatibility.
 
 See [LICENSE](LICENSE) for the license included in this repository. Third-party clients and services have their own terms. This software is provided as-is, with no guarantee of earnings, provider acceptance, or suitability for your network.

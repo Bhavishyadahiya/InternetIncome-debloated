@@ -24,6 +24,7 @@ WIPTER_CPU_LIMIT="0.2"
 RED="\033[0;31m"
 GREEN="\033[0;32m"
 YELLOW="\033[0;33m"
+ORANGE="\033[38;5;130m"
 NOCOLOUR="\033[0m"
 
 # File names
@@ -45,18 +46,23 @@ traffmonetizer_data_folder="traffmonetizerdata"
 titan_data_folder="titan-data"
 bandwidth_sharing_data_folder="bandwidth-sharing-data"
 netyield_data_folder="netyield-data"
+proxybasexyz_data_folder="proxybasexyz-data"
 ur_proxies_file="ur_proxies.txt"
 idlepay_proxies_file="idlepay_proxies.txt"
-ur_data_proxies_file="$urnetwork_data_folder/data/.urnetwork/proxy"
+proxybasexyz_proxies_file="proxybasexyz_proxies.txt"
+ur_data_proxies_file="$urnetwork_data_folder/data-proxy/.urnetwork/proxy"
 process_id_file="process.pid"
 required_files=($banner_file $properties_file $restart_file)
-files_to_be_removed=($earn_fm_config_file $dns_resolver_file $container_names_file $networks_file $ur_proxies_file $idlepay_proxies_file $ur_data_proxies_file $process_id_file $redsocks_entrypoint_file)
+files_to_be_removed=($earn_fm_config_file $dns_resolver_file $container_names_file $networks_file $ur_proxies_file $idlepay_proxies_file $proxybasexyz_proxies_file $ur_data_proxies_file $process_id_file $redsocks_entrypoint_file)
 folders_to_be_removed=()
-back_up_folders=($idlepay_data_folder $titan_data_folder $bitping_data_folder $urnetwork_data_folder $traffmonetizer_data_folder $bandwidth_sharing_data_folder $netyield_data_folder)
+back_up_folders=($idlepay_data_folder $titan_data_folder $bitping_data_folder $urnetwork_data_folder $traffmonetizer_data_folder $bandwidth_sharing_data_folder $netyield_data_folder $proxybasexyz_data_folder)
 back_up_files=($antgain_file $proxyrack_file)
 container_pulled=false
 docker_in_docker_detected=false
 APPARMOR_PARAM=""
+
+# Images already checked for existing direct-connection containers in this run (asked only once per image)
+declare -A checked_images
 
 docker_supports_apparmor() {
   sudo docker info --format '{{.SecurityOptions}}' 2>/dev/null | grep -qi 'apparmor'
@@ -170,7 +176,9 @@ check_container_exists() {
     echo -e "${RED}A container with name $container_name already exists. Exiting..${NOCOLOUR}"
     exit 1
   fi
-  if [ -n "$image" ]; then
+  if [ -n "$image" ] && [[ -z "${checked_images[$image]}" ]]; then
+    # Remember the image so the prompt is not shown again for the next containers of the same image
+    checked_images["$image"]=1
     local matched_names=()
     local matched_images=()
     local cname container_image
@@ -272,27 +280,51 @@ validate_proxies() {
     fi
     if [[ "$valid" == false ]]; then
       echo -e "${RED}Error: Invalid proxy format on line ${lineno}: '${proxy}'${NOCOLOUR}"
-      echo -e "${RED}Expected: protocol://host:port or protocol://user:password@IP:PORT${NOCOLOUR}"
+      echo -e "${RED}Expected: protocol://host:port or protocol://user:password@IP:PORT (Valid protocols: http, https, socks4, socks4a, socks5, socks5h, ss)${NOCOLOUR}"
       exit 1
     fi
   done < "$proxies_file"
 }
 
-# IdlePay can route its own proxy list when no other app is enabled.
-idlepay_only_enabled() {
-  [[ $IDLEPAY_KEY || -f "$PWD/$idlepay_data_folder/data/config.json" ]] &&
-  ! [[ ( $BITPING_EMAIL && $BITPING_PASSWORD ) ||
-       $REPOCKET_API || $EARN_FM_API || $TRAFFMONETIZER_TOKEN ||
-       $PROXYRACK_API || $PROXYBASE_ACCOUNT_ID ||
-       ( $IPROYALS_EMAIL && $IPROYALS_PASSWORD ) ||
-       ( $WIPTER_EMAIL && $WIPTER_PASSWORD ) ||
-       ( $PACKETSHARE_EMAIL && $PACKETSHARE_PASSWORD ) ||
-       $PEER2PROFIT_EMAIL || $ANTGAIN_API_KEY || $WIZARD_GAIN_EMAIL ||
-       $PACKETSTREAM_CID || $PROXYLITE_USER_ID || $UR_AUTH_TOKEN ||
-       $TITAN_HASH || "$TREES_ENABLED" == true ||
-       ( $BANDWIDTH_SHARING_EMAIL && $BANDWIDTH_SHARING_PASSWORD ) ||
-       -f "$PWD/$bandwidth_sharing_data_folder/com.bandwidth-app.desktop/device.json" ||
-       $NETYIELD_API_KEY ]]
+# Check if hostname should be enabled on tun containers
+is_hostname_enabled() {
+  [[ $WIPTER_EMAIL && $WIPTER_PASSWORD ]] && return 0
+  [[ $NETYIELD_API_KEY ]] && return 0
+  return 1
+}
+
+# Check if any aggregate proxy-mode app is enabled
+is_proxy_mode_enabled() {
+  [[ $IDLEPAY_KEY || -f "$PWD/$idlepay_data_folder/data/config.json" ]] && return 0
+  [[ $PROXYBASEXYZ_MNEMONIC && "$PROXYBASEXYZ_PROXY_MODE" = true ]] && return 0
+  [[ $UR_AUTH_TOKEN && "$UR_NETWORK_PROXY_MODE" = true ]] && return 0
+  [[ $EARN_FM_API && "$USE_EARN_FM_FLEETSHARE" = true ]] && return 0
+  return 1
+}
+
+# Check if any enabled app requires per-proxy tun containers
+is_tun_required() {
+  [[ $BITPING_EMAIL && $BITPING_PASSWORD ]] && return 0
+  [[ $REPOCKET_API ]] && return 0
+  [[ $TRAFFMONETIZER_TOKEN ]] && return 0
+  [[ $UR_AUTH_TOKEN && "$UR_NETWORK_PROXY_MODE" != true ]] && return 0
+  [[ $PROXYBASEXYZ_MNEMONIC && "$PROXYBASEXYZ_PROXY_MODE" != true ]] && return 0
+  [[ $EARN_FM_API && "$USE_EARN_FM_FLEETSHARE" != true ]] && return 0
+  [[ $NETYIELD_API_KEY ]] && return 0
+  [[ $PROXYRACK_API ]] && return 0
+  [[ $PROXYBASE_ACCOUNT_ID ]] && return 0
+  [[ $IPROYALS_EMAIL && $IPROYALS_PASSWORD ]] && return 0
+  [[ $WIPTER_EMAIL && $WIPTER_PASSWORD ]] && return 0
+  [[ $TITAN_HASH ]] && return 0
+  [[ $ANTGAIN_API_KEY ]] && return 0
+  [[ $PEER2PROFIT_EMAIL ]] && return 0
+  [[ $WIZARD_GAIN_EMAIL ]] && return 0
+  [[ $PACKETSHARE_EMAIL && $PACKETSHARE_PASSWORD ]] && return 0
+  [[ $PACKETSTREAM_CID ]] && return 0
+  [[ $PROXYLITE_USER_ID ]] && return 0
+  [[ "$TREES_ENABLED" == true ]] && return 0
+  [[ ( $BANDWIDTH_SHARING_EMAIL && $BANDWIDTH_SHARING_PASSWORD ) || -f "$PWD/$bandwidth_sharing_data_folder/com.bandwidth-app.desktop/device.json" ]] && return 0
+  return 1
 }
 
 # Start all containers
@@ -328,6 +360,10 @@ start_containers() {
 
   if [[ $i && $proxy ]]; then
     NETWORK_TUN="--network=container:tun$UNIQUE_ID$i"
+    local HOST_NAME=""
+    if is_hostname_enabled; then
+      HOST_NAME="--hostname $DEVICE_NAME$i"
+    fi
 
     echo -e "${YELLOW}Starting Proxy container..${NOCOLOUR}"
     # Starting tun containers
@@ -372,8 +408,8 @@ start_containers() {
 
     if [ "$container_pulled" = false ]; then
       case "$tun_engine" in
-        hev)       sudo docker pull ghcr.io/heiher/hev-socks5-tunnel:2.20.0 ;;
-        tun2proxy) sudo docker pull ghcr.io/tun2proxy/tun2proxy:v0.8.7 ;;
+        hev)       sudo docker pull ghcr.io/heiher/hev-socks5-tunnel:2.21.0 ;;
+        tun2proxy) sudo docker pull ghcr.io/tun2proxy/tun2proxy:v0.8.10 ;;
         tun2socks) sudo docker pull xjasonlyu/tun2socks:v2.7.0 ;;
         redsocks)
           sudo docker pull alpine:3.20
@@ -437,7 +473,7 @@ RSEOF
         TUN_LOG_PARAM="warn"
       fi
       check_container_exists tun$UNIQUE_ID$i
-      if CONTAINER_ID=$(sudo docker run --name tun$UNIQUE_ID$i $LOGS_PARAM $TUN_DNS_VOLUME $APPARMOR_PARAM --restart=always -e LOG_LEVEL=$TUN_LOG_PARAM --mount type=bind,source=/dev/net/tun,target=/dev/net/tun --sysctl net.ipv6.conf.all.disable_ipv6=1 --sysctl net.ipv6.conf.default.disable_ipv6=1 --cap-add=NET_ADMIN -e SOCKS5_ADDR="$SOCKS_ADDR" -e SOCKS5_PORT="$SOCKS_PORT" -e SOCKS5_USERNAME="$SOCKS_USER" -e SOCKS5_PASSWORD="$SOCKS_PASS" -e ICMP='reply' -d --no-healthcheck ghcr.io/heiher/hev-socks5-tunnel:2.20.0); then
+      if CONTAINER_ID=$(sudo docker run --name tun$UNIQUE_ID$i $HOST_NAME $LOGS_PARAM $TUN_DNS_VOLUME $APPARMOR_PARAM --restart=always -e LOG_LEVEL=$TUN_LOG_PARAM --mount type=bind,source=/dev/net/tun,target=/dev/net/tun --sysctl net.ipv6.conf.all.disable_ipv6=1 --sysctl net.ipv6.conf.default.disable_ipv6=1 --cap-add=NET_ADMIN -e SOCKS5_ADDR="$SOCKS_ADDR" -e SOCKS5_PORT="$SOCKS_PORT" -e SOCKS5_USERNAME="$SOCKS_USER" -e SOCKS5_PASSWORD="$SOCKS_PASS" -e ICMP='reply' -d --no-healthcheck ghcr.io/heiher/hev-socks5-tunnel:2.21.0); then
         echo -e "${GREEN}Container tun$UNIQUE_ID$i started successfully.${NOCOLOUR}"
       else
         echo -e "${RED}Failed to start container for proxy. Exiting..${NOCOLOUR}"
@@ -454,7 +490,7 @@ RSEOF
         TUN_LOG_PARAM="trace"
       fi
       check_container_exists tun$UNIQUE_ID$i
-      if CONTAINER_ID=$(sudo docker run --name tun$UNIQUE_ID$i $LOGS_PARAM $APPARMOR_PARAM --restart=always --mount type=bind,source=/dev/net/tun,target=/dev/net/tun --sysctl net.ipv6.conf.all.disable_ipv6=1 --sysctl net.ipv6.conf.default.disable_ipv6=1 --cap-add=NET_ADMIN -d ghcr.io/tun2proxy/tun2proxy:v0.8.7 $DNS_OPTION --proxy $proxy --verbosity $TUN_LOG_PARAM); then
+      if CONTAINER_ID=$(sudo docker run --name tun$UNIQUE_ID$i $HOST_NAME $LOGS_PARAM $APPARMOR_PARAM --restart=always --mount type=bind,source=/dev/net/tun,target=/dev/net/tun --sysctl net.ipv6.conf.all.disable_ipv6=1 --sysctl net.ipv6.conf.default.disable_ipv6=1 --cap-add=NET_ADMIN -d ghcr.io/tun2proxy/tun2proxy:v0.8.10 $DNS_OPTION --proxy $proxy --verbosity $TUN_LOG_PARAM); then
         echo -e "${GREEN}Container tun$UNIQUE_ID$i started successfully.${NOCOLOUR}"
       else
         echo -e "${RED}Failed to start container for proxy. Exiting..${NOCOLOUR}"
@@ -485,7 +521,7 @@ RSEOF
           ;;
       esac
       check_container_exists tun$UNIQUE_ID$i
-      if CONTAINER_ID=$(sudo docker run --name tun$UNIQUE_ID$i $LOGS_PARAM $TUN_DNS_VOLUME $APPARMOR_PARAM --restart=always --sysctl net.ipv6.conf.all.disable_ipv6=1 --sysctl net.ipv6.conf.default.disable_ipv6=1 --cap-add=NET_ADMIN -e PROXY_TYPE="$RS_TYPE" -e PROXY_HOST="$RS_HOST" -e PROXY_PORT="$RS_PORT" -e PROXY_USER="$RS_USER" -e PROXY_PASS="$RS_PASS" -e ENABLE_LOGS="$ENABLE_LOGS" --mount type=bind,source=$PWD/$redsocks_entrypoint_file,target=/entrypoint.sh,readonly -d alpine:3.20 sh /entrypoint.sh); then
+      if CONTAINER_ID=$(sudo docker run --name tun$UNIQUE_ID$i $HOST_NAME $LOGS_PARAM $TUN_DNS_VOLUME $APPARMOR_PARAM --restart=always --sysctl net.ipv6.conf.all.disable_ipv6=1 --sysctl net.ipv6.conf.default.disable_ipv6=1 --cap-add=NET_ADMIN -e PROXY_TYPE="$RS_TYPE" -e PROXY_HOST="$RS_HOST" -e PROXY_PORT="$RS_PORT" -e PROXY_USER="$RS_USER" -e PROXY_PASS="$RS_PASS" -e ENABLE_LOGS="$ENABLE_LOGS" --mount type=bind,source=$PWD/$redsocks_entrypoint_file,target=/entrypoint.sh,readonly -d alpine:3.20 sh /entrypoint.sh); then
         echo -e "${GREEN}Container tun$UNIQUE_ID$i started successfully.${NOCOLOUR}"
       else
         echo -e "${RED}Failed to start container for proxy. Exiting..${NOCOLOUR}"
@@ -493,7 +529,7 @@ RSEOF
       fi
     else
       check_container_exists tun$UNIQUE_ID$i
-      if CONTAINER_ID=$(sudo docker run --name tun$UNIQUE_ID$i $LOGS_PARAM $TUN_DNS_VOLUME $APPARMOR_PARAM --restart=always -e LOGLEVEL=$TUN_LOG_PARAM -e PROXY=$proxy --mount type=bind,source=/dev/net/tun,target=/dev/net/tun --sysctl net.ipv6.conf.all.disable_ipv6=1 --sysctl net.ipv6.conf.default.disable_ipv6=1 --cap-add=NET_ADMIN -d xjasonlyu/tun2socks:v2.7.0); then
+      if CONTAINER_ID=$(sudo docker run --name tun$UNIQUE_ID$i $HOST_NAME $LOGS_PARAM $TUN_DNS_VOLUME $APPARMOR_PARAM --restart=always -e LOGLEVEL=$TUN_LOG_PARAM -e PROXY=$proxy --mount type=bind,source=/dev/net/tun,target=/dev/net/tun --sysctl net.ipv6.conf.all.disable_ipv6=1 --sysctl net.ipv6.conf.default.disable_ipv6=1 --cap-add=NET_ADMIN -d xjasonlyu/tun2socks:v2.7.0); then
         echo -e "${GREEN}Container tun$UNIQUE_ID$i started successfully.${NOCOLOUR}"
       else
         echo -e "${RED}Failed to start container for proxy. Exiting..${NOCOLOUR}"
@@ -520,7 +556,7 @@ RSEOF
     fi
   else
     if [[ "$container_pulled" == false && "$ENABLE_LOGS" == true ]]; then
-      echo -e "${RED}BitPing Node is not enabled. Ignoring BitPing..${NOCOLOUR}"
+      echo -e "${ORANGE}BitPing Node is not enabled. Ignoring BitPing..${NOCOLOUR}"
     fi
   fi
 
@@ -540,7 +576,7 @@ RSEOF
     fi
   else
     if [[ "$container_pulled" == false && "$ENABLE_LOGS" == true ]]; then
-      echo -e "${RED}Repocket API is not configured. Ignoring Repocket..${NOCOLOUR}"
+      echo -e "${ORANGE}Repocket API is not configured. Ignoring Repocket..${NOCOLOUR}"
     fi
   fi
 
@@ -559,7 +595,7 @@ RSEOF
     fi
   else
     if [[ "$container_pulled" == false && "$ENABLE_LOGS" == true ]]; then
-      echo -e "${RED}EarnFM Api is not configured. Ignoring EarnFM..${NOCOLOUR}"
+      echo -e "${ORANGE}EarnFM Api is not configured. Ignoring EarnFM..${NOCOLOUR}"
     fi
   fi
 
@@ -611,7 +647,7 @@ RSEOF
     fi
   else
     if [[ "$container_pulled" == false && "$ENABLE_LOGS" == true ]]; then
-      echo -e "${RED}EarnFM Fleetshare is not configured. Ignoring EarnFM Fleetshare..${NOCOLOUR}"
+      echo -e "${ORANGE}EarnFM Fleetshare is not configured. Ignoring EarnFM Fleetshare..${NOCOLOUR}"
     fi
   fi
 
@@ -630,9 +666,10 @@ RSEOF
     fi
     mkdir -p $PWD/$traffmonetizer_data_folder/data$i
     sudo chmod -R 777 $PWD/$traffmonetizer_data_folder/data$i
-    traffmonetizer_volume="--mount type=bind,source=$PWD/$traffmonetizer_data_folder/data$i,target=/.config/traffmonetizer"
+    traffmonetizer_env="-e HOME=/var/lib/tm"
+    traffmonetizer_volume="--mount type=bind,source=$PWD/$traffmonetizer_data_folder/data$i,target=/var/lib/tm"
     check_container_exists traffmon$UNIQUE_ID$i "${traffmonetizer_image##* }"
-    if CONTAINER_ID=$(sudo  docker run -d $WATCH_TOWER_LABEL --name traffmon$UNIQUE_ID$i --restart=always $LOGS_PARAM $DNS_VOLUME $NETWORK_TUN $APPARMOR_PARAM $traffmonetizer_volume $traffmonetizer_image start accept --device-name $DEVICE_NAME$i --token $TRAFFMONETIZER_TOKEN); then
+    if CONTAINER_ID=$(sudo docker run -d $WATCH_TOWER_LABEL --name traffmon$UNIQUE_ID$i --restart=always $LOGS_PARAM $DNS_VOLUME $NETWORK_TUN $APPARMOR_PARAM $traffmonetizer_env $traffmonetizer_volume $traffmonetizer_image start accept --device-name $DEVICE_NAME$i --token $TRAFFMONETIZER_TOKEN); then
       echo -e "${GREEN}Container traffmon$UNIQUE_ID$i started successfully.${NOCOLOUR}"
     else
       echo -e "${RED}Failed to start container for Traffmonetizer. Exiting..${NOCOLOUR}"
@@ -640,7 +677,7 @@ RSEOF
     fi
   else
     if [[ "$container_pulled" == false && "$ENABLE_LOGS" == true ]]; then
-      echo -e "${RED}Traffmonetizer Token is not configured. Ignoring Traffmonetizer..${NOCOLOUR}"
+      echo -e "${ORANGE}Traffmonetizer Token is not configured. Ignoring Traffmonetizer..${NOCOLOUR}"
     fi
   fi
 
@@ -687,7 +724,7 @@ RSEOF
     fi
   else
     if [[ "$container_pulled" == false && "$ENABLE_LOGS" == true ]]; then
-      echo -e "${RED}Proxyrack is not enabled. Ignoring Proxyrack..${NOCOLOUR}"
+      echo -e "${ORANGE}Proxyrack is not enabled. Ignoring Proxyrack..${NOCOLOUR}"
     fi
   fi
 
@@ -706,7 +743,64 @@ RSEOF
     fi
   else
     if [[ "$container_pulled" == false && "$ENABLE_LOGS" == true ]]; then
-      echo -e "${RED}Proxybase is not enabled. Ignoring Proxybase..${NOCOLOUR}"
+      echo -e "${ORANGE}Proxybase is not enabled. Ignoring Proxybase..${NOCOLOUR}"
+    fi
+  fi
+
+  # Starting ProxyBase XYZ container
+  if [[ $PROXYBASEXYZ_MNEMONIC ]]; then
+    if [ "$container_pulled" = false ]; then
+      sudo docker pull ghcr.io/proxybasehq/proxybase-cli:latest
+    fi
+    if [[ "$PROXYBASEXYZ_PROXY_MODE" = true && "$container_pulled" = false ]]; then
+      echo -e "${YELLOW}Starting ProxyBase XYZ container..${NOCOLOUR}"
+      if [ ! -f "$proxies_file" ]; then
+        echo -e "${RED}Proxies file $proxies_file does not exist. Exiting..${NOCOLOUR}"
+        exit 1
+      fi
+      : > "$proxybasexyz_proxies_file"
+      while IFS= read -r line || [[ -n "$line" ]]; do
+        line=$(echo "$line" | sed 's/\r//g; s/^[[:space:]]*//; s/[[:space:]]*$//')
+        [[ -z "$line" || "$line" == \#* ]] && continue
+        if [[ "$line" != socks5://* ]]; then
+          if [[ "$line" == *://* ]]; then proto="${line%%://*}"; else proto="(none)"; fi
+          echo -e "${YELLOW}Skipping proxy with unsupported protocol '${proto}' for ProxyBase XYZ (only socks5 is supported).${NOCOLOUR}"
+          continue
+        fi
+        echo "${line#socks5://}" >> "$proxybasexyz_proxies_file"
+      done < "$proxies_file"
+      if [ ! -s "$proxybasexyz_proxies_file" ]; then
+        echo -e "${RED}No socks5 proxies found in $proxies_file for ProxyBase XYZ. Exiting..${NOCOLOUR}"
+        exit 1
+      fi
+      PROXYBASEXYZ_NO_DIRECT="false"
+      if [ "$USE_PROXIES" = true ]; then
+        PROXYBASEXYZ_NO_DIRECT="true"
+      fi
+      mkdir -p "$PWD/$proxybasexyz_data_folder/data-proxy"
+      sudo chmod -R 777 "$PWD/$proxybasexyz_data_folder/data-proxy"
+      check_container_exists "proxybasexyz$UNIQUE_ID" ghcr.io/proxybasehq/proxybase-cli:latest
+      if CONTAINER_ID=$(sudo docker run -d $WATCH_TOWER_LABEL --name "proxybasexyz$UNIQUE_ID" --restart=always $LOGS_PARAM $DNS_VOLUME $APPARMOR_PARAM -e MASTER_MNEMONIC="$PROXYBASEXYZ_MNEMONIC" -e PROXYBASE_HD_INDEX=0 -e PROXYBASE_NO_DIRECT="$PROXYBASEXYZ_NO_DIRECT" -e PROXYBASE_DIR=/data/proxybase --mount "type=bind,source=$PWD/$proxybasexyz_data_folder/data-proxy,target=/data/proxybase" --mount "type=bind,source=$PWD/$proxybasexyz_proxies_file,target=/proxies.txt,readonly" ghcr.io/proxybasehq/proxybase-cli:latest proxybase-cli seller start --upstream-file /proxies.txt); then
+        echo -e "${GREEN}Container proxybasexyz$UNIQUE_ID started successfully.${NOCOLOUR}"
+      else
+        echo -e "${RED}Failed to start container for ProxyBase XYZ. Exiting..${NOCOLOUR}"
+        exit 1
+      fi
+    elif [ "$PROXYBASEXYZ_PROXY_MODE" != true ]; then
+      echo -e "${YELLOW}Starting ProxyBase XYZ container..${NOCOLOUR}"
+      mkdir -p "$PWD/$proxybasexyz_data_folder/data$i"
+      sudo chmod -R 777 "$PWD/$proxybasexyz_data_folder/data$i"
+      check_container_exists "proxybasexyz$UNIQUE_ID$i" ghcr.io/proxybasehq/proxybase-cli:latest
+      if CONTAINER_ID=$(sudo docker run -d $WATCH_TOWER_LABEL --name "proxybasexyz$UNIQUE_ID$i" --restart=always $LOGS_PARAM $DNS_VOLUME $NETWORK_TUN $APPARMOR_PARAM -e MASTER_MNEMONIC="$PROXYBASEXYZ_MNEMONIC" -e PROXYBASE_HD_INDEX=0 -e PROXYBASE_NO_DIRECT=false -e PROXYBASE_DIR=/data/proxybase --mount "type=bind,source=$PWD/$proxybasexyz_data_folder/data$i,target=/data/proxybase" ghcr.io/proxybasehq/proxybase-cli:latest); then
+        echo -e "${GREEN}Container proxybasexyz$UNIQUE_ID$i started successfully.${NOCOLOUR}"
+      else
+        echo -e "${RED}Failed to start container for ProxyBase XYZ. Exiting..${NOCOLOUR}"
+        exit 1
+      fi
+    fi
+  else
+    if [[ "$container_pulled" == false && "$ENABLE_LOGS" == true ]]; then
+      echo -e "${ORANGE}ProxyBase XYZ mnemonic is not configured. Ignoring ProxyBase XYZ..${NOCOLOUR}"
     fi
   fi
 
@@ -725,7 +819,7 @@ RSEOF
     fi
   else
     if [[ "$container_pulled" == false && "$ENABLE_LOGS" == true ]]; then
-      echo -e "${RED}IPRoyals Email or Password is not configured. Ignoring IPRoyals..${NOCOLOUR}"
+      echo -e "${ORANGE}IPRoyals Email or Password is not configured. Ignoring IPRoyals..${NOCOLOUR}"
     fi
   fi
 
@@ -735,8 +829,12 @@ RSEOF
     if [ "$container_pulled" = false ]; then
       sudo docker pull ghcr.io/techroy23/docker-wipter:latest
     fi
+    local wipter_hostname_args=()
+    if [[ -z "$NETWORK_TUN" ]]; then
+      wipter_hostname_args=(--hostname "$DEVICE_NAME")
+    fi
     check_container_exists wipter$UNIQUE_ID$i ghcr.io/techroy23/docker-wipter:latest
-    if CONTAINER_ID=$(sudo docker run -d $WATCH_TOWER_LABEL --name wipter$UNIQUE_ID$i --memory="$WIPTER_MEMORY_LIMIT" --cpus="$WIPTER_CPU_LIMIT" --restart=always $LOGS_PARAM $DNS_VOLUME $NETWORK_TUN $APPARMOR_PARAM -e WIPTER_EMAIL=$WIPTER_EMAIL -e WIPTER_PASSWORD=$WIPTER_PASSWORD ghcr.io/techroy23/docker-wipter:latest); then
+    if CONTAINER_ID=$(sudo docker run -d $WATCH_TOWER_LABEL --name wipter$UNIQUE_ID$i "${wipter_hostname_args[@]}" --memory="$WIPTER_MEMORY_LIMIT" --cpus="$WIPTER_CPU_LIMIT" --restart=always $LOGS_PARAM $DNS_VOLUME $NETWORK_TUN $APPARMOR_PARAM -e WIPTER_EMAIL=$WIPTER_EMAIL -e WIPTER_PASSWORD=$WIPTER_PASSWORD ghcr.io/techroy23/docker-wipter:latest); then
       echo -e "${GREEN}Container wipter$UNIQUE_ID$i started successfully.${NOCOLOUR}"
     else
       echo -e "${RED}Failed to start container for Wipter. Exiting..${NOCOLOUR}"
@@ -744,7 +842,7 @@ RSEOF
     fi
   else
     if [[ "$container_pulled" == false && "$ENABLE_LOGS" == true ]]; then
-      echo -e "${RED}Wipter Email or Password is not configured. Ignoring Wipter..${NOCOLOUR}"
+      echo -e "${ORANGE}Wipter Email or Password is not configured. Ignoring Wipter..${NOCOLOUR}"
     fi
   fi
 
@@ -763,7 +861,7 @@ RSEOF
     fi
   else
     if [[ "$container_pulled" == false && "$ENABLE_LOGS" == true ]]; then
-      echo -e "${RED}PacketShare Email or Password is not configured. Ignoring PacketShare..${NOCOLOUR}"
+      echo -e "${ORANGE}PacketShare Email or Password is not configured. Ignoring PacketShare..${NOCOLOUR}"
     fi
   fi
 
@@ -782,7 +880,7 @@ RSEOF
     fi
   else
     if [[ "$container_pulled" == false && "$ENABLE_LOGS" == true ]]; then
-      echo -e "${RED}Peer2Profit Email is not configured. Ignoring Peer2Profit..${NOCOLOUR}"
+      echo -e "${ORANGE}Peer2Profit Email is not configured. Ignoring Peer2Profit..${NOCOLOUR}"
     fi
   fi
 
@@ -837,7 +935,7 @@ RSEOF
     fi
   else
     if [[ "$container_pulled" == false && "$ENABLE_LOGS" == true ]]; then
-      echo -e "${RED}AntGain API is not configured. Ignoring AntGain..${NOCOLOUR}"
+      echo -e "${ORANGE}AntGain API is not configured. Ignoring AntGain..${NOCOLOUR}"
     fi
   fi
 
@@ -856,7 +954,7 @@ RSEOF
     fi
   else
     if [[ "$container_pulled" == false && "$ENABLE_LOGS" == true ]]; then
-      echo -e "${RED}WizardGain Email is not configured. Ignoring WizardGain..${NOCOLOUR}"
+      echo -e "${ORANGE}WizardGain Email is not configured. Ignoring WizardGain..${NOCOLOUR}"
     fi
   fi
 
@@ -875,7 +973,7 @@ RSEOF
     fi
   else
     if [[ "$container_pulled" == false && "$ENABLE_LOGS" == true ]]; then
-      echo -e "${RED}PacketStream CID is not configured. Ignoring PacketStream..${NOCOLOUR}"
+      echo -e "${ORANGE}PacketStream CID is not configured. Ignoring PacketStream..${NOCOLOUR}"
     fi
   fi
 
@@ -893,7 +991,7 @@ RSEOF
       fi
     fi
     check_container_exists proxylite$UNIQUE_ID$i proxylite/proxyservice:latest
-    if CONTAINER_ID=$(sudo docker run -d $WATCH_TOWER_LABEL --name proxylite$UNIQUE_ID$i --platform=linux/amd64 $NETWORK_TUN $LOGS_PARAM $DNS_VOLUME $APPARMOR_PARAM -e USER_ID=$PROXYLITE_USER_ID --restart=always proxylite/proxyservice:latest); then
+    if CONTAINER_ID=$(sudo docker run -d $WATCH_TOWER_LABEL --name proxylite$UNIQUE_ID$i $NETWORK_TUN $LOGS_PARAM $DNS_VOLUME $APPARMOR_PARAM -e USER_ID=$PROXYLITE_USER_ID --restart=always proxylite/proxyservice:latest); then
       echo -e "${GREEN}Container proxylite$UNIQUE_ID$i started successfully.${NOCOLOUR}"
     else
       echo -e "${RED}Failed to start container for Proxylite. Exiting..${NOCOLOUR}"
@@ -901,37 +999,44 @@ RSEOF
     fi
   else
     if [[ "$container_pulled" == false && "$ENABLE_LOGS" == true ]]; then
-      echo -e "${RED}Proxylite is not configured. Ignoring Proxylite..${NOCOLOUR}"
+      echo -e "${ORANGE}Proxylite is not configured. Ignoring Proxylite..${NOCOLOUR}"
     fi
   fi
 
-  # Starting URnetwork container
+  # Starting URnetwork container (meso-miner)
   if [[ $UR_AUTH_TOKEN ]]; then
-    echo -e "${YELLOW}Starting URnetwork container..${NOCOLOUR}"
     if [ "$container_pulled" = false ]; then
-      sudo docker pull bringyour/community-provider:latest
-      # Create URnetwork folder
+      sudo docker pull ghcr.io/urfoundation/meso-miner:latest
+      # Create the default URnetwork folder that holds the master JWT
       mkdir -p $PWD/$urnetwork_data_folder/data/.urnetwork
       sudo chmod -R 777 $PWD/$urnetwork_data_folder/data/.urnetwork
+      # Obtain the JWT once via the official URnetwork API and store it in the default folder
       if [ ! -f "$PWD/$urnetwork_data_folder/data/.urnetwork/jwt" ]; then
-        sudo docker run --rm $DNS_VOLUME $NETWORK_TUN $APPARMOR_PARAM --mount type=bind,source="$PWD/$urnetwork_data_folder/data/.urnetwork",target=/root/.urnetwork --entrypoint /usr/local/sbin/bringyour-provider bringyour/community-provider:latest auth $UR_AUTH_TOKEN
-        if [ ! -f "$PWD/$urnetwork_data_folder/data/.urnetwork/jwt" ]; then
+        echo -e "${YELLOW}Authenticating with URnetwork API..${NOCOLOUR}"
+        API_RESPONSE=$(sudo docker run --rm $DNS_VOLUME $APPARMOR_PARAM docker:cli sh -c "wget -qO- --header='Content-Type: application/json' --post-data='{\"auth_code\": \"$UR_AUTH_TOKEN\"}' https://api.bringyour.com/auth/code-login")
+        if command -v jq >/dev/null 2>&1; then
+          UR_JWT=$(echo "$API_RESPONSE" | jq -r '.by_jwt // empty')
+        else
+          UR_JWT=$(echo "$API_RESPONSE" | sed -n 's/.*"by_jwt"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+        fi
+        if [[ -z "$UR_JWT" || "$UR_JWT" == "null" ]]; then
+          echo -e "${RED}Failed to obtain JWT from URnetwork API. Response: $API_RESPONSE${NOCOLOUR}"
           echo -e "${RED}JWT file could not be generated for URnetwork. Exiting..${NOCOLOUR}"
           exit 1
         fi
+        echo -n "$UR_JWT" > "$PWD/$urnetwork_data_folder/data/.urnetwork/jwt"
+        echo -e "${GREEN}JWT written to $PWD/$urnetwork_data_folder/data/.urnetwork/jwt${NOCOLOUR}"
       fi
       if [ "$UR_NETWORK_PROXY_MODE" = true ]; then
+        echo -e "${YELLOW}Starting URnetwork container..${NOCOLOUR}"
         if [ -f "$proxies_file" ]; then
           SOCKS_PROXIES=()
           while IFS= read -r line; do
             # Skip empty lines
             [[ -z "$line" ]] && continue
             if [[ "$line" == socks5://* ]]; then
-              # Remove socks5:// prefix for config format
               SOCKS_PROXY=$line
-              # Strip scheme
               SOCKS_NO_SCHEME="${SOCKS_PROXY#socks5://}"
-              # If auth exists, split it
               if [[ "$SOCKS_NO_SCHEME" == *@* ]]; then
                 SOCKS_CREDS="${SOCKS_NO_SCHEME%@*}"
                 SOCKS_HOSTPORT="${SOCKS_NO_SCHEME##*@}"
@@ -956,32 +1061,41 @@ RSEOF
           echo -e "${RED}Proxies file $ur_proxies_file does not have socks5 proxies. Exiting..${NOCOLOUR}"
           exit 1
         fi
-        # Generate proxy file using urnetwork
-        sudo docker run --rm $DNS_VOLUME $APPARMOR_PARAM --mount type=bind,source="$PWD/$urnetwork_data_folder/data/.urnetwork",target=/root/.urnetwork --mount type=bind,source="$PWD/$ur_proxies_file",target=/root/ur_proxy.txt bringyour/community-provider:latest proxy add --proxy_file=/root/ur_proxy.txt
-        if [ ! -f "$PWD/$urnetwork_data_folder/data/.urnetwork/proxy" ]; then
-          echo -e "${RED}Proxy file could not be generated for URnetwork. Exiting..${NOCOLOUR}"
-          exit 1
+        # Create the shared proxy data folder and copy the JWT only if it does not already exist
+        mkdir -p $PWD/$urnetwork_data_folder/data-proxy/.urnetwork
+        sudo chmod -R 777 $PWD/$urnetwork_data_folder/data-proxy/.urnetwork
+        if [ ! -f "$PWD/$urnetwork_data_folder/data-proxy/.urnetwork/jwt" ]; then
+          cp $PWD/$urnetwork_data_folder/data/.urnetwork/jwt $PWD/$urnetwork_data_folder/data-proxy/.urnetwork/jwt
+          echo -e "${GREEN}JWT copied to $PWD/$urnetwork_data_folder/data-proxy/.urnetwork/jwt${NOCOLOUR}"
+        else
+          echo -e "${YELLOW}JWT already exists in $PWD/$urnetwork_data_folder/data-proxy/.urnetwork. Skipping copy..${NOCOLOUR}"
         fi
-        check_container_exists urnetwork$UNIQUE_ID$i bringyour/community-provider:latest
-        if CONTAINER_ID=$(sudo docker run -d $WATCH_TOWER_LABEL --name urnetwork$UNIQUE_ID$i --restart=always $LOGS_PARAM $DNS_VOLUME $APPARMOR_PARAM --mount type=bind,source="$PWD/$urnetwork_data_folder/data/.urnetwork",target=/root/.urnetwork bringyour/community-provider:latest provide); then
+        check_container_exists urnetwork$UNIQUE_ID$i ghcr.io/urfoundation/meso-miner:latest
+        if CONTAINER_ID=$(sudo docker run -d $WATCH_TOWER_LABEL --name urnetwork$UNIQUE_ID$i --restart=always $LOGS_PARAM $DNS_VOLUME $APPARMOR_PARAM --cap-add=NET_ADMIN --cap-add=NET_RAW --sysctl net.ipv4.ip_forward=1 -e AUTH=authcode -e URNETWORK_PROFILE=auto -e URNETWORK_RAMLOGS=1 -e HOST_HOSTNAME="$DEVICE_NAME$i" --mount type=bind,source="$PWD/$urnetwork_data_folder/data-proxy/.urnetwork",target=/root/.urnetwork --mount type=bind,source="$PWD/$ur_proxies_file",target=/app/proxy.txt ghcr.io/urfoundation/meso-miner:latest); then
           echo -e "${GREEN}Container urnetwork$UNIQUE_ID$i started successfully.${NOCOLOUR}"
         else
           echo -e "${RED}Failed to start container for URnetwork. Exiting..${NOCOLOUR}"
           exit 1
         fi
-      else
-        check_container_exists dindurnetwork$UNIQUE_ID$i
-        if CONTAINER_ID=$(sudo docker run -d --name dindurnetwork$UNIQUE_ID$i $LOGS_PARAM $DNS_VOLUME $APPARMOR_PARAM --restart=always --mount type=bind,source=/var/run/docker.sock,target=/var/run/docker.sock --mount type=bind,source=$(which docker),target=/usr/bin/docker --mount type=bind,source=$PWD,target=/urnetwork --network none docker:cli /bin/sh -c 'cd /urnetwork && chmod +x /urnetwork/restart.sh && while true; do sleep 86400; /urnetwork/restart.sh --restartURnetwork; done'); then
-          echo -e "${GREEN}Container dindurnetwork$UNIQUE_ID$i started successfully.${NOCOLOUR}"
-        else
-          echo -e "${RED}Failed to start container for URnetwork restart. Exiting..${NOCOLOUR}"
-          exit 1
-        fi
       fi
     fi
     if [ "$UR_NETWORK_PROXY_MODE" != true ]; then
-      check_container_exists urnetwork$UNIQUE_ID$i bringyour/community-provider:latest
-      if CONTAINER_ID=$(sudo docker run -d $WATCH_TOWER_LABEL --name urnetwork$UNIQUE_ID$i --restart=always $NETWORK_TUN $LOGS_PARAM $DNS_VOLUME $APPARMOR_PARAM --mount type=bind,source="$PWD/$urnetwork_data_folder/data/.urnetwork",target=/root/.urnetwork bringyour/community-provider:latest provide); then
+      echo -e "${YELLOW}Starting URnetwork container..${NOCOLOUR}"
+      # Per-instance data folder with its own copy of the JWT
+      mkdir -p $PWD/$urnetwork_data_folder/data$i/.urnetwork
+      sudo chmod -R 777 $PWD/$urnetwork_data_folder/data$i/.urnetwork
+      if [ ! -f "$PWD/$urnetwork_data_folder/data$i/.urnetwork/jwt" ]; then
+        cp $PWD/$urnetwork_data_folder/data/.urnetwork/jwt $PWD/$urnetwork_data_folder/data$i/.urnetwork/jwt
+        echo -e "${GREEN}JWT copied to $PWD/$urnetwork_data_folder/data$i/.urnetwork/jwt${NOCOLOUR}"
+      else
+        echo -e "${YELLOW}JWT already exists in $PWD/$urnetwork_data_folder/data$i/.urnetwork. Skipping copy..${NOCOLOUR}"
+      fi
+      local ur_sysctl_args=()
+      if [[ -z "$NETWORK_TUN" ]]; then
+        ur_sysctl_args=(--sysctl net.ipv4.ip_forward=1)
+      fi
+      check_container_exists urnetwork$UNIQUE_ID$i ghcr.io/urfoundation/meso-miner:latest
+      if CONTAINER_ID=$(sudo docker run -d $WATCH_TOWER_LABEL --name urnetwork$UNIQUE_ID$i --restart=always $NETWORK_TUN $LOGS_PARAM $DNS_VOLUME $APPARMOR_PARAM --cap-add=NET_ADMIN --cap-add=NET_RAW "${ur_sysctl_args[@]}" -e AUTH=authcode -e URNETWORK_PROFILE=auto -e URNETWORK_RAMLOGS=1 -e HOST_HOSTNAME="$DEVICE_NAME$i" --mount type=bind,source="$PWD/$urnetwork_data_folder/data$i/.urnetwork",target=/root/.urnetwork ghcr.io/urfoundation/meso-miner:latest); then
         echo -e "${GREEN}Container urnetwork$UNIQUE_ID$i started successfully.${NOCOLOUR}"
       else
         echo -e "${RED}Failed to start container for URnetwork. Exiting..${NOCOLOUR}"
@@ -990,7 +1104,7 @@ RSEOF
     fi
   else
     if [[ "$container_pulled" == false && "$ENABLE_LOGS" == true ]]; then
-      echo -e "${RED}URnetwork Node is not enabled. Ignoring URnetwork..${NOCOLOUR}"
+      echo -e "${ORANGE}URnetwork Node is not enabled. Ignoring URnetwork..${NOCOLOUR}"
     fi
   fi
 
@@ -1014,7 +1128,7 @@ RSEOF
     fi
   else
     if [[ "$container_pulled" == false && "$ENABLE_LOGS" == true ]]; then
-      echo -e "${RED}Titan Network Hash is not configured. Ignoring Titan Network..${NOCOLOUR}"
+      echo -e "${ORANGE}Titan Network Hash is not configured. Ignoring Titan Network..${NOCOLOUR}"
     fi
   fi
 
@@ -1065,7 +1179,7 @@ RSEOF
     fi
   else
     if [[ "$container_pulled" == false && "$ENABLE_LOGS" == true ]]; then
-      echo -e "${RED}IdlePay enrollment key is not configured. Ignoring IdlePay..${NOCOLOUR}"
+      echo -e "${ORANGE}IdlePay enrollment key is not configured. Ignoring IdlePay..${NOCOLOUR}"
     fi
   fi
 
@@ -1283,7 +1397,7 @@ PYEOF
     fi
   else
     if [[ "$container_pulled" == false && "$ENABLE_LOGS" == true ]]; then
-      echo -e "${RED}NetYield API key is not configured. Ignoring NetYield..${NOCOLOUR}"
+      echo -e "${ORANGE}NetYield API key is not configured. Ignoring NetYield..${NOCOLOUR}"
     fi
   fi
 
@@ -1401,6 +1515,18 @@ if [[ "$1" == "--start" ]]; then
     DEVICE_NAME=ubuntu
   fi
 
+  # Check if any enabled application needs a tunnel container or runs in aggregate proxy mode
+  if is_tun_required; then
+    TUN_CONTAINER_REQUIRED=true
+  else
+    TUN_CONTAINER_REQUIRED=false
+    if ! is_proxy_mode_enabled; then
+      echo -e "${RED}No applications are enabled. Exiting..${NOCOLOUR}"
+      rm -f $process_id_file
+      exit 1
+    fi
+  fi
+
   if [ "$USE_PROXIES" = true ]; then
     echo -e "${GREEN}USE_PROXIES is enabled, using proxies..${NOCOLOUR}"
     if [ ! -f "$proxies_file" ]; then
@@ -1412,15 +1538,7 @@ if [[ "$1" == "--start" ]]; then
     sed -i 's/\r//g' $proxies_file
     sed -i 's/^[ \t]*//;s/[ \t]*$//' $proxies_file
     validate_proxies
-    if idlepay_only_enabled; then
-      if ! grep -qEv '^[[:space:]]*(#|$)' "$proxies_file"; then
-        echo -e "${RED}No proxies configured for IdlePay. Exiting..${NOCOLOUR}"
-        rm "$process_id_file"
-        exit 1
-      fi
-      echo -e "${GREEN}Only IdlePay is enabled, using its native proxy router without tunnel containers..${NOCOLOUR}"
-      start_containers
-    else
+    if [ "$TUN_CONTAINER_REQUIRED" = true ]; then
       i=0;
       while IFS= read -r line || [ -n "$line" ]; do
         if [[ "$line" =~ ^[^#].* ]]; then
@@ -1428,6 +1546,14 @@ if [[ "$1" == "--start" ]]; then
           start_containers "$i" "$line"
         fi
       done < $proxies_file
+    else
+      if ! grep -qEv '^[[:space:]]*(#|$)' "$proxies_file"; then
+        echo -e "${RED}No proxies configured in $proxies_file. Exiting..${NOCOLOUR}"
+        rm -f "$process_id_file"
+        exit 1
+      fi
+      echo -e "${YELLOW}Only proxy mode apps are enabled. Skipping tunnel containers; apps will read $proxies_file directly..${NOCOLOUR}"
+      start_containers
     fi
   else
     echo -e "${RED}USE_PROXIES is disabled, using direct internet connection..${NOCOLOUR}"
