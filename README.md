@@ -21,28 +21,30 @@ Compared with the original browser-heavy setup, this fork offers:
 
 ## Supported projects
 
-The script contains integrations for **18 projects**. “Supported” means a launch path exists; it does not guarantee that a provider still accepts Docker, your account, or your IP type.
+The script contains integrations for **20 projects**. “Supported” means a launch path exists; it does not guarantee that a provider still accepts Docker, your account, or your IP type.
 
 Enable only the projects you want in [`properties.conf`](properties.conf).
 
 | Project | Configuration to enable it | Notes |
 | --- | --- | --- |
 | AntGain | `ANTGAIN_API_KEY` | Saves its device ID in `antgain.txt`. |
+| Bandwidth Sharing | `BANDWIDTH_SHARING_EMAIL`, `BANDWIDTH_SHARING_PASSWORD` | Runs the official Linux client (`x86_64`) via Xvfb with persistent `bandwidth-sharing-data/`. |
 | BitPing | `BITPING_EMAIL`, `BITPING_PASSWORD` | Disable account MFA before using this client. |
 | EarnFM | `EARN_FM_API` | Standard client; optional Fleetshare mode below. |
 | IdlePay | `IDLEPAY_KEY` | Enrollment key; saved identity allows later starts without it. |
+| NetYield | `NETYIELD_API_KEY` | Runs with a read-only rootfs and persistent `netyield-data/` identity. |
 | PacketShare | `PACKETSHARE_EMAIL`, `PACKETSHARE_PASSWORD` | Uses your PacketShare account email and password. |
 | PacketStream | `PACKETSTREAM_CID` | Uses your account's CID. |
 | Pawns / IPRoyal | `IPROYALS_EMAIL`, `IPROYALS_PASSWORD` | Uses the Pawns CLI and `on-failure:5` restart policy. |
 | Peer2Profit | `PEER2PROFIT_EMAIL` | Legacy integration; official Docker support was withdrawn. |
 | ProxyBase | `PROXYBASE_ACCOUNT_ID` | Account ID is passed to the peer CLI. |
+| ProxyBase XYZ | `PROXYBASEXYZ_MNEMONIC` | Uses `ghcr.io/proxybasehq/proxybase-cli:latest` with persistent `proxybasexyz-data/`; optional aggregate SOCKS5 mode below. |
 | ProxyLite | `PROXYLITE_USER_ID` | Includes a daily restart helper. |
 | ProxyRack | `PROXYRACK_API` | Saves its device ID in `proxyrack.txt`. |
 | Repocket | `REPOCKET_API` | API key only; email is no longer required. |
 | Titan Network | `TITAN_HASH` | This launcher starts only one Titan device per directory. |
-| Trees | `TREES_ENABLED=true` | Uses the exported native client image and a persistent per-device `trees-data/` identity; direct connection only. |
 | Traffmonetizer | `TRAFFMONETIZER_TOKEN` | Selects an image for the host architecture. |
-| URnetwork | `UR_AUTH_TOKEN` | Keep a nonempty token setting; saved authentication is reused after enrollment. |
+| URnetwork | `UR_AUTH_TOKEN` | Runs via Meso Miner (`ghcr.io/urfoundation/meso-miner:latest`); saved JWT is reused after enrollment. |
 | Wipter | `WIPTER_EMAIL`, `WIPTER_PASSWORD` | Uses a third-party Docker wrapper. |
 | WizardGain | `WIZARD_GAIN_EMAIL` | Email-based worker configuration. |
 
@@ -50,6 +52,7 @@ Enable only the projects you want in [`properties.conf`](properties.conf).
 
 - **EarnFM Fleetshare:** set `USE_EARN_FM_FLEETSHARE=true` alongside `EARN_FM_API`. Uses SOCKS5 proxies from `proxies.txt` in one Fleetshare container instead of the standard client.
 - **URnetwork:** set `UR_NETWORK_PROXY_MODE=true` alongside `UR_AUTH_TOKEN` to aggregate SOCKS5 proxies in one provider container. For initial enrollment, run the script promptly after copying the short-lived auth token.
+- **ProxyBase XYZ:** set `PROXYBASEXYZ_PROXY_MODE=true` alongside `PROXYBASEXYZ_MNEMONIC` to run SOCKS5 proxies from `proxies.txt` in a single container (`proxybasexyz-data/data-proxy/`).
 - **IdlePay:** automatically uses one native proxy-list container when `USE_PROXIES=true`.
 
 ## Removed projects and components
@@ -100,7 +103,6 @@ Edit `properties.conf`:
 DEVICE_NAME='my-server'
 REPOCKET_API='your_repocket_api_key'
 IDLEPAY_KEY='ipk_your_enrollment_key'
-TREES_ENABLED=true
 USE_PROXIES=false
 ```
 
@@ -130,17 +132,15 @@ sudo bash internetIncome.sh --start
 
 The script records container names in `containernames.txt`. Complete any provider-specific enrollment or dashboard linking shown in the output.
 
-## Trees setup
+## Bandwidth Sharing setup
 
-Trees uses the native client image built from the bundled `treesctl/` source. You can either authenticate automatically with exported browser cookies (recommended for multi-node / proxy deployments) or complete a one-time manual login:
+Bandwidth Sharing (`https://bandwidth-sharing.com`) runs the official `x86_64` Linux desktop client inside a headless container (`bandwidth-sharing/Dockerfile`) using `Xvfb`:
 
-1. **Image setup (automatic):** On `--start`, if `treesctl-native:latest` is not already loaded in Docker, the launcher loads `treesctl-native.tar` if present or builds the image automatically from `treesctl/Dockerfile.native`.
-2. **Automatic cookie login (recommended for 1 or many nodes):**
-   Paste your exported browser cookies for `trees.app` / `auth.trees.app` into `trees-cookies.txt` in the same directory (or set `TREES_COOKIES_FILE` in `properties.conf`; JSON export, Netscape `cookies.txt`, and `Cookie:` header formats are all supported). On `--start`, any node without an existing `state.json` will automatically mint a fresh OAuth code via `trees-cookies.txt`, run `login`, and `register` its own unique device.
-   *(Manual fallback for a single node: `sudo docker run --rm -it -v "$PWD/trees-data:/data" treesctl-native:latest login` and paste the `trees://auth/callback?code=...` URL.)*
-3. Set `DEVICE_NAME` to the base name for this installation and `TREES_ENABLED=true` in `properties.conf`, then run `sudo bash internetIncome.sh --start`.
-
-When `USE_PROXIES=true`, the launcher starts one Trees container per proxy (`trees$UNIQUE_ID$i`), attaches it to that proxy's tunnel (`$NETWORK_TUN`), and stores each node's independent identity in `trees-data/data$i/`. When `USE_PROXIES=false`, it runs one container on the direct network using `trees-data/`. `--delete` removes the containers while preserving `trees-data/`.
+1. **Image setup (automatic):** On `--start`, if `bandwidth-sharing:latest` is not already loaded in Docker, the launcher builds it automatically from `bandwidth-sharing/Dockerfile` (downloading `bandwidth-sharing-linux-x86_64.tar.gz`).
+2. **Authentication:**
+   - Set `BANDWIDTH_SHARING_EMAIL` and `BANDWIDTH_SHARING_PASSWORD` in `properties.conf` so the container signs in and saves the session token automatically.
+   - If you have already set up the desktop app on another Linux machine, you can also copy `~/.local/share/com.bandwidth-app.desktop/` into `bandwidth-sharing-data/com.bandwidth-app.desktop/` to reuse its `device.json`, `device.gateways.json`, and `session` directly.
+3. Run `sudo bash internetIncome.sh --start`. `--delete` removes the containers while preserving `bandwidth-sharing-data/` (use `--deleteBackup` to remove saved data).
 
 ## IdlePay setup
 
@@ -175,10 +175,10 @@ Per [IdlePay's sharing documentation](https://idlepay.io/docs/sharing#proxy-form
 | --- | --- |
 | `auto` | HEV for SOCKS5 with `USE_SOCKS5_DNS=true`; tun2proxy for HTTP/HTTPS/SOCKS4/SOCKS5; tun2socks otherwise. |
 | `tun2socks` | Force the full IP tunnel using `xjasonlyu/tun2socks:v2.7.0`. |
-| `tun2proxy` | Force `ghcr.io/tun2proxy/tun2proxy:v0.8.7`. |
+| `tun2proxy` | Force `ghcr.io/tun2proxy/tun2proxy:v0.8.10`. |
 | `redsocks` | TCP-only redirector. **UDP and DNS go directly, not through the proxy.** |
 
-HEV is pinned to `2.20.0`. `USE_DNS_OVER_HTTPS=true` selects tun2proxy's `--dns over-tcp` option; the setting name does not mean every tunnel engine provides HTTPS DNS. Neither Docker nor these settings guarantee anonymity or prevent every network leak.
+HEV is pinned to `2.21.0`. `USE_DNS_OVER_HTTPS=true` selects tun2proxy's `--dns over-tcp` option; the setting name does not mean every tunnel engine provides HTTPS DNS. Neither Docker nor these settings guarantee anonymity or prevent every network leak.
 
 ### Wipter resource limits
 
@@ -196,13 +196,20 @@ The limits apply in both direct and proxy mode, and do not affect other apps or 
 - `ENABLE_LOGS=true`: enable bounded container logs for troubleshooting. Logs are disabled by default.
 - `AUTO_UPDATE_CONTAINERS=true`: start one scoped Watchtower helper that checks every 24 hours. Only this run's app images tagged `latest`, `arm64v8`, or `arm32v7` are eligible. Pinned tunnels and other helper containers are excluded. Default: `false`.
 
+### AppArmor / AF_UNIX compatibility
+
+On hosts running kernels with AppArmor `af_unix` mediation enabled (such as Proxmox 9, Debian 13, and recent Ubuntu releases, where `cat /sys/kernel/security/apparmor/features/network/af_unix` prints `yes`), Docker's generated `docker-default` profile can block container `AF_UNIX` sockets. This causes `tun2socks` to fail with `get mtu: permission denied` and breaks DNS/UNIX-socket IPC inside containers.
+
+- **Automatic handling:** During `--start`, `internetIncome.sh` checks whether Docker uses AppArmor and whether `af_unix` mediation is enabled. On affected hosts, it automatically loads [`apparmor/docker-tun`](apparmor/docker-tun) (persisted to `/etc/apparmor.d/docker-tun`) and passes `--security-opt apparmor=docker-tun` to containers. On hosts without AppArmor or without `af_unix` mediation, nothing is installed or changed.
+- **Manual install / recreate / verify:** See [`apparmor/README.md`](apparmor/README.md) for manual `apparmor_parser` commands, recreating existing containers (`--delete` then `--start`), and verifying active profiles with `docker inspect`.
+
 ### Stop and remove containers
 
 ```sh
 sudo bash internetIncome.sh --delete
 ```
 
-This removes tracked containers and generated runtime files. Saved identities/authentication for IdlePay, AntGain, ProxyRack, Titan, BitPing, URnetwork, and Traffmonetizer are retained for reuse.
+This removes tracked containers and generated runtime files. Saved identities/authentication for IdlePay, NetYield, ProxyBase XYZ, AntGain, ProxyRack, Titan, BitPing, URnetwork, and Traffmonetizer are retained for reuse.
 
 Additional cleanup can list containers outside this project whose parent network container no longer exists; deleting those requires confirmation. Startup also asks before deleting existing direct-connection containers of the same image.
 
@@ -216,6 +223,6 @@ sudo bash internetIncome.sh --deleteBackup
 
 ## Attribution and license
 
-Based on [engageub/InternetIncome](https://github.com/engageub/InternetIncome). Relevant upstream script changes were synchronized on November 14, 2026, against commit `d514430737d184ef7c3043e5b516d038f71f3989`, while preserving this fork's exclusions and custom tunnel selection.
+Based on [engageub/InternetIncome](https://github.com/engageub/InternetIncome). Relevant upstream script changes were synchronized on December 20, 2026, against `main` commit `1c03d8e8` (plus ProxyBase XYZ from `test` commit `782a88cf`), while preserving this fork's exclusions, custom tunnel selection, and AppArmor compatibility.
 
 See [LICENSE](LICENSE) for the license included in this repository. Third-party clients and services have their own terms. This software is provided as-is, with no guarantee of earnings, provider acceptance, or suitability for your network.
